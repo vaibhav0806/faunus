@@ -1,15 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AlertCircle, ChevronDown, CircleHelp, Download, GitCompareArrows, Grid2X2, History,
-  Info, LoaderCircle, Map as MapIcon, Monitor, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, X } from 'lucide-react'
-import '@fontsource-variable/instrument-sans'
-import '@fontsource-variable/bricolage-grotesque'
+  Info, LoaderCircle, Monitor, Moon, Network, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, Sun, X, ChartPie, FolderOpen, ArrowUpRight } from 'lucide-react'
 import { canPause, countMap, needsCli, pathInventory, type Job, type Replay, type Snapshot, type Step, type Summary } from '../src/model.ts'
 import '@xyflow/react/dist/style.css'
 import type { GraphMemory } from './Graph.tsx'
 import { MapDetails, StartPage } from './MapDetails.tsx'
-import { date, frames, Modal, readAddress, request, stateAddress } from './shared.tsx'
-import { FormFile, Guide, readForms, Setup, Welcome, type Start } from './Setup.tsx'
+import { date, exampleId, forgetMap, frames, hosted, listMaps, loadExample, loadMap, Modal, openFiles, readAddress, request, stateAddress } from './shared.tsx'
+import { FormFile, Guide, LocalSetup, readForms, Setup, Welcome, type Start } from './Setup.tsx'
+import { ExportDialog } from './Review.tsx'
 import { Inspector, PathBar, ReplayDialog } from './Inspector.tsx'
 import { Guided, JourneySearch } from './Guided.tsx'
 import { Changes, HistoryDialog, StateIndex, StateList } from './Versions.tsx'
@@ -17,11 +16,30 @@ import './style.css'
 
 const Graph = lazy(() => import('./Graph.tsx').then(module => ({ default: module.Graph })))
 
-type Dialog = 'new' | 'refresh' | 'history' | 'guide' | 'info' | 'forms' | 'journey'
+type Dialog = 'new' | 'refresh' | 'history' | 'guide' | 'info' | 'forms' | 'journey' | 'export' | 'local'
 type View = 'Map' | 'States' | 'Changes'
 type Selection = { id: string; path?: Step[]; step?: number; source?: Snapshot }
 const homeView = (): View => matchMedia('(max-width: 670px)').matches ? 'States' : 'Map'
 const narrow = () => matchMedia('(max-width: 1040px)').matches
+
+function ThemeSwitch() {
+  const [dark, setDark] = useState(() => {
+    try {
+      const saved = localStorage.getItem('faunus-theme')
+      if (saved) return saved === 'dark'
+    } catch {}
+    return matchMedia('(prefers-color-scheme: dark)').matches
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#ffffff')
+  }, [dark])
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  return <button className="icon theme" aria-label={label} title={label} onClick={() => {
+    setDark(!dark)
+    try { localStorage.setItem('faunus-theme', dark ? 'light' : 'dark') } catch {}
+  }}>{dark ? <Sun/> : <Moon/>}</button>
+}
 
 function App() {
   const [history, setHistory] = useState<Summary[]>([])
@@ -46,6 +64,7 @@ function App() {
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
+  const filePicker = useRef<HTMLInputElement>(null)
   const sequence = useRef(0)
   const busy = !!job || pending
   const mapping = job?.type === 'map'
@@ -90,14 +109,14 @@ function App() {
   async function show(target?: string, mode?: View) {
     const token = ++sequence.current
     try {
-      const list = await request<Summary[]>('maps')
+      const list = await listMaps()
       const [mapId, section, encoded] = (target || '').split('/')
       const row = list.find(r => r.id === mapId)
       const previous = row?.previous ? list.find(s => s.id === row.previous)
         : row && list.slice(list.indexOf(row) + 1).find(s => s.project === row.project)
       const [active, prior] = await Promise.all([
-        row && request<Snapshot>('maps/' + row.id),
-        previous && request<Snapshot>('maps/' + previous.id),
+        row && loadMap(row.id),
+        previous && loadMap(previous.id),
       ])
       if (token !== sequence.current) return
       setHistory(list)
@@ -115,7 +134,7 @@ function App() {
       else { setMapSelection(undefined); setTrace(undefined) }
       if (target && !active) {
         window.history.replaceState(null, '', location.pathname)
-        setNotice('That map is no longer available.')
+        setNotice(hosted ? 'Reopen the map file to review this run.' : 'That map is no longer available.')
       } else {
         if (section && !state && !openDetails) setNotice('That path doesn’t match the saved map.')
         const hash = active ? '#' + active.id : ''
@@ -126,7 +145,7 @@ function App() {
   }
 
   useEffect(() => {
-    document.title = map ? map.name + ' · Faunus' : 'Faunus · Web app maps'
+    document.title = map ? map.name + ' · Faunus' : 'Workspace · Faunus'
     if (!map || mapping) return
     const root = '#' + map.id
     const address = dialog === 'info' ? root + '/details' :
@@ -139,9 +158,16 @@ function App() {
       setJob(undefined)
       void show(location.hash.slice(1))
     }
+    window.addEventListener('hashchange', openAddress)
+    if (hosted) {
+      void loadExample().then(() => {
+        if (!location.hash) window.history.replaceState(null, '', '#' + exampleId)
+        openAddress()
+      }).catch(e => { onError(e); openAddress() })
+      return () => window.removeEventListener('hashchange', openAddress)
+    }
     openAddress()
     void request<{ model?: string }>('planner').then(result => setModel(result.model)).catch(() => {})
-    window.addEventListener('hashchange', openAddress)
     request<Job | null>('job').then(j => {
       if (j?.status === 'running' && (j.type === 'map' || j.replayMap === location.hash.slice(1).split('/')[0])) setJob(j)
     }).catch(onError)
@@ -245,11 +271,23 @@ function App() {
   const stop = () => { void request('stop', { job: job?.id }).catch(onError) }
   const pause = () => { void request('pause', { job: job?.id }).catch(onError) }
   const resume = () => { close(); void launch('resume', { map: map?.id }) }
+  async function importMaps(files: File[]) {
+    if (!files.length) return
+    setError('')
+    setPending(true)
+    try {
+      const id = await openFiles(files)
+      await show(id)
+      setNotice('Opened in this tab only')
+    } catch (e) { onError(e) }
+    finally { setPending(false) }
+  }
   async function remove(removeId: string) {
     try {
-      await request('remove', { id: removeId })
+      if (hosted) forgetMap(removeId)
+      else await request('remove', { id: removeId })
       await show(snapshot?.id === removeId ? undefined : snapshot?.id)
-      setNotice('Snapshot deleted')
+      setNotice(hosted ? 'Map closed' : 'Snapshot deleted')
     } catch (e) { onError(e) }
   }
 
@@ -258,12 +296,12 @@ function App() {
   const pathCount = inventory && inventory.visited + ' of ' + inventory.total + ' known paths'
   const refreshTarget = inspecting ? inspected : map
   const cliRefresh = refreshTarget && needsCli(refreshTarget)
-  const refresh = () => setDialog('refresh')
+  const refresh = () => setDialog(hosted ? 'local' : 'refresh')
   const stopped = counts ? counts.failed + counts.ambiguous : 0
   const partial = !!(counts?.limited || stopped || inventory?.missing.length || map?.resumable)
   const tabs = map && <nav className="tabs" aria-label="Views">
     {(['Map', 'States', 'Changes'] as const).map((label, i) => {
-      const Icon = [MapIcon, Grid2X2, GitCompareArrows][i]
+      const Icon = [Network, Grid2X2, GitCompareArrows][i]
       return <button key={label} aria-pressed={view === label} disabled={mapping && label === 'Changes'}
         onClick={() => {
           if (view === label) return
@@ -271,8 +309,9 @@ function App() {
           setMinimized(matchMedia('(max-width: 760px)').matches)
           if (narrow()) setIndexOpen(false)
           setView(label)
-        }}><Icon/>{label}</button>
+        }}><Icon/>{label === 'Map' ? 'Flow map' : label === 'Changes' ? 'Compare' : label}</button>
     })}
+    <button onClick={details} aria-haspopup="dialog"><ChartPie/>Coverage{partial && !mapping && <i/>}</button>
   </nav>
   const summary = map && counts && <button className={'summary-button' + (partial && !mapping ? ' partial' : '')}
     title="Map details" aria-label="Map details" onClick={details}>
@@ -285,43 +324,56 @@ function App() {
         !mapping && map.scope.exploration === 'full' ? <span className="coverage"><span>{pathCount}</span>
           <b>{counts.grouped ? 'View sampling' : 'View coverage'}</b></span> :
         !mapping && (counts.grouped || map.source || map.formPlan || map.guided || map.traffic?.blockedPosts) ? <span className="coverage">
-          {map.traffic?.blockedPosts ? 'App requests blocked' : map.authenticated ? 'Signed-in capture' : map.guided ? 'Guided capture' : counts.grouped ? counts.grouped + ' grouped' : 'Coverage'} <b>View report</b></span> : <Info/>}
+          {map.authenticated ? 'Signed-in scan' : map.guided ? 'Guided scan' : counts.grouped ? counts.grouped + ' grouped' : map.traffic?.blockedPosts ? 'Some requests blocked' : 'Scan details'}
+          <b>View coverage</b></span> : <Info/>}
   </button>
   const sidebar = view === 'Map' && indexOpen
   const journey = !busy && map && map.states.length > 1 ? () => setDialog('journey') : undefined
-  return <div className="app">
+  return <div className={'app' + (hosted ? ' hosted' : '')}>
     <header className="topbar">
       <button className="brand" disabled={busy} onClick={() => show()} title="Faunus home" aria-label="Faunus home">
-        <img src="/mark.svg" alt="" width="30" height="30"/><span>Faunus</span></button>
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
+          <path d="M3 19V11L10 4H30L23 11H11ZM3 30V22L11 14H22L15 21H11Z"/>
+        </svg><span>Faunus</span></button>
+      {!map && <span className="where">Workspace</span>}
       {map && <div className="project-slot">
         <button className="project" title="Saved maps and versions" onClick={() => setDialog('history')} disabled={busy}>
-          <strong>{map.name}</strong>{!mapping && <><span>v{version(map.id)}</span><ChevronDown/></>}
+          <strong>{map.name}</strong>{!mapping && <><ChevronDown/><span>{hosted && map.id === exampleId ? 'Example' : 'v' + version(map.id)}</span></>}
         </button>
       </div>}
       {tabs}
       <div className="header-actions">
-        {!map && !!history.length && <button className="text-button" onClick={() => setDialog('history')}><History/>All versions</button>}
+        <ThemeSwitch/>
+        {!map && !!history.length && <button className="text-button" aria-label="All versions" title="All versions" onClick={() => setDialog('history')}><History/><span>All versions</span></button>}
         <button className="text-button" aria-label="How Faunus works" title="How Faunus works" onClick={() => setDialog('guide')}><CircleHelp/><span>Guide</span></button>
-        {mapping ? <>
+        {hosted ? <>
+          <input type="file" ref={filePicker} hidden multiple accept=".json,application/json" onChange={e => {
+            void importMaps(Array.from(e.target.files || []))
+            e.target.value = ''
+          }}/>
+          <button className="secondary refresh" onClick={() => filePicker.current?.click()} title="Open a map with screenshots" aria-label="Open map file" disabled={busy}>
+            <FolderOpen/><span>Open file</span></button>
+          <button className="primary local-link" onClick={() => setDialog('local')}><span>Scan locally</span><ArrowUpRight/></button>
+        </> : mapping ? <>
           {map && canPause(map) && <button className="secondary" onClick={pause} disabled={job.pausing}>
             <Pause/>{job.pausing ? 'Pausing…' : 'Pause'}</button>}
           <button className="secondary" onClick={stop} title="Discard this run"><Square/>Stop</button>
         </> : map && <>
-          <a className="icon" title="Export map as JSON" aria-label="Export map as JSON" href={'/api/maps/' + map.id} download={'faunus-' + map.id + '.json'}><Download/></a>
+          <button className="icon" title="Export map" aria-label="Export map" onClick={() => setDialog('export')}><Download/></button>
           <button className="secondary refresh" onClick={refresh} aria-label="Refresh map" disabled={busy || cliRefresh}
             title={cliRefresh ? 'Refresh using the original CLI options' : 'Refresh map'}>
             <RefreshCw/><span>{refreshTarget && refreshTarget !== map ? 'Refresh v' + version(refreshTarget.id) : 'Refresh map'}</span></button>
-          <button className="dark" aria-label="New map" disabled={busy} onClick={() => setDialog('new')}><Plus/><span>New map</span></button>
+          <button className="primary dark" aria-label="New map" disabled={busy} onClick={() => setDialog('new')}><Plus/><span>New map</span></button>
         </>}
       </div>
     </header>
     {loading ? <div className="waiting"><LoaderCircle className="spin"/>Opening your maps</div> :
-      !map || !counts ? <Welcome start={start} pending={pending} history={history} openMap={show}/> :
+      !map || !counts ? <Welcome start={start} pending={pending} history={history} openMap={show} openFile={() => filePicker.current?.click()} local={() => setDialog('local')}/> :
       <div className={'workspace' + (inspecting ? ' with-inspector' : '') + (sidebar ? ' with-index' : '')}>
         {sidebar && <>
           <button className="index-dismiss" aria-label="Close index" onClick={() => setIndexOpen(false)}/>
           <aside className="index" aria-label="State index">
-            <div className="index-heading"><h2>State index</h2>
+            <div className="index-heading"><h2>Captured states</h2>
               <button className="icon" aria-label="Collapse state index" title="Collapse state index" onClick={() => setIndexOpen(false)}><PanelLeft/></button>
             </div>
             {summary}
@@ -364,6 +416,8 @@ function App() {
             stepTo={stepTo} run={run} busy={busy} version={version(inspected.id)}/>}
         </div>
       </div>}
+    {dialog === 'local' && <LocalSetup close={close}/>}
+    {dialog === 'export' && map && <ExportDialog map={map} close={close}/>}
     {dialog === 'guide' && <Guide close={close}/>}
     {dialog === 'journey' && map && <JourneySearch map={map} initial={query} model={model} close={close}
       inspect={id => { close(); setQuery(''); select(id) }}/>}

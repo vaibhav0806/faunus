@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play } from 'lucide-react'
 import { linkParameterChanges } from '../src/compare.ts'
 import { controlLabel, countMap, describeAmbiguity, groupReasons, needsCli, pageDifferences, pathInventory, pathLabels, routeCoverage, suggestedInterval, titleOf, type ReasonGroup, type Snapshot } from '../src/model.ts'
-import { date, Modal, route, shot } from './shared.tsx'
+import { date, hosted, Modal, route, shot } from './shared.tsx'
 
 function explain(reason: string, map: Snapshot, before?: Snapshot) {
   if (reason.startsWith('The start page returned HTTP 429')) return [
@@ -204,7 +204,7 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
   const routes = routeCoverage(map)
   const missing = routes.filter(r => !r.reached)
   const tests = map.formPlan?.cases || []
-  const canRefresh = !busy && !needsCli(map)
+  const canRefresh = !hosted && !busy && !needsCli(map)
   const rateLimited = map.rateLimit || failures.some(g => g.reason.includes('HTTP 429'))
   const pace = map.scope.pathIntervalSeconds
   const [now, setNow] = useState(Date.now)
@@ -218,7 +218,7 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
     <div className="info">
       <p className="break">{map.url}</p>
       <p className="status-line"><Clock3/>{date(map.createdAt)} · {map.scope.viewport} · {mapping ? 'In progress' : (map.durationMs / 1000).toFixed(1) + 's'}</p>
-      {map.resumable && !mapping && <section className="resume-scan">
+      {map.resumable && !mapping && !hosted && <section className="resume-scan">
         <h3>{map.stopReason === 'Paused' ? 'Scan paused' : map.stopReason === 'Interrupted' ? 'Progress recovered' : 'Paused · ' + map.stopReason}</h3>
         <p>Resume checks saved views as it retraces each path. If a view has changed, refresh to start a separate version.</p>
         <button className="primary" disabled={busy || cooling} onClick={resume}><Play/>
@@ -227,8 +227,8 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
       <Coverage map={map} browse={browse}/>
       {(map.guided || map.authenticated) && <section>
         <h3>{map.authenticated ? 'Signed-in map' : 'Guided map'}</h3>
-        <p>{map.guided && 'Faunus followed the controls you selected. Review time is excluded from the duration. '}
-          {map.authenticated && !mapping && (needsCli(map) ? 'Use the original CLI options with a fresh test session to refresh or replay.'
+        <p>{map.guided && 'Faunus followed only the controls selected during this scan. The duration excludes time spent choosing controls. '}
+          {map.authenticated && !mapping && !hosted && (needsCli(map) ? 'Use the original CLI options with a fresh test session to refresh or replay.'
             : 'This run’s session has ended. Sign in with the same test account to refresh or replay.')}</p>
       </section>}
       {!!map.traffic?.blockedPosts && <section className="rate-notice">

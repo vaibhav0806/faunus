@@ -4,7 +4,13 @@ Map a web app, replay a user journey, and compare what changed between builds.
 
 Faunus opens your app in Chromium and saves a screenshot and a path to each view it reaches. A reviewer can go from a change in a pull request to the clicks that expose it, then share the evidence with a teammate or a coding agent.
 
-[Website](https://faunus.0xvaibhav.com/) · [Recorded GitHub example](https://faunus.0xvaibhav.com/#sample) · [User guide](docs/guide.md)
+[Open workspace](https://faunus.0xvaibhav.com/workspace/) · [User guide](docs/guide.md) · [Recorded verification demo](https://faunus.0xvaibhav.com/#sample)
+
+[![Faunus showing the captured path from this repository through Code to the GitHub CLI tab](docs/workspace.png)](https://faunus.0xvaibhav.com/workspace/#74e09ef2-cd6/s9)
+
+The **web workspace** opens a guided capture of this repository. Select a state and use **View steps** to follow the recorded clicks. **Coverage** shows which controls were tried, skipped or left unexplored.
+
+The **local workspace** runs the same interface with a Chromium scanner. Use it to map your own app, sign in with a test account, replay paths and refresh maps.
 
 ## Run locally
 
@@ -27,6 +33,8 @@ Open [127.0.0.1:4317](http://127.0.0.1:4317). The first start installs Chromium 
 2. Select a state on the map. Step through its screenshots and choose **Replay** to run the path in a fresh browser.
 3. Change your app, then choose **Refresh map**. Compare the two versions and inspect the first step where they differ.
 4. Use **Share path** or **Share comparison** to export a self-contained HTML review. Inspect the screenshots and URLs for sensitive content before sharing.
+
+To review a whole run in the web workspace, choose **Export map → Download with screenshots** locally. Choose **Open file** on the web and select one or more `.map.json` files. Files stay in the tab until you close them or reload. For a comparison, export two versions of the same project and open the newer one.
 
 A map describes what the browser observed. An unseen state may still exist. A matching path alone cannot establish that a feature works as intended. The [guide](docs/guide.md) explains coverage limits, sign-in, route discovery, form fixtures, and how to resume a scan.
 
@@ -52,5 +60,7 @@ npm test
 npm run build
 npm run build:site
 ```
+
+`npm run build` creates the local workspace in `dist/`. `npm run build:site` creates the static website and its read-only workspace in `faunus/dist/`. Run `npm run dev:site` to preview the website. Restart that command after changes to the workspace.
 
 The tests use local fixtures and Chromium. The browser engine lives in [src/](src/), the React workspace in [web/](web/), the local fixture in [example/](example/), and the public website and recorded GitHub walkthrough in [faunus/](faunus/).

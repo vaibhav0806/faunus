@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, ArrowUpRight, ChevronDown, Globe, Monitor, Smartphone, SlidersHorizontal, LoaderCircle,
+import { ArrowRight, ArrowUpRight, Check, Copy, FolderOpen, ChevronDown, Globe, Monitor, Smartphone, SlidersHorizontal, LoaderCircle,
   Search, RefreshCw, Map as MapIcon, MousePointer2, ScanLine, History, Play, ShieldCheck, Share2, LockKeyhole } from 'lucide-react'
 import { countMap, defaults, fullDefaults, fullLimits, isLoopback, limits, minimumInterval, suggestedInterval, type Access, type MapInput, type Scope, type Snapshot, type Summary } from '../src/model.ts'
-import { date, Modal, request, sample } from './shared.tsx'
+import { date, exampleId, hosted, Modal, preview, request, sample } from './shared.tsx'
 
 export type Start = (input: MapInput, previous?: string) => void
 const example = location.origin + '/example/'
@@ -190,25 +190,32 @@ function startDemo(start: Start, access: Access = 'automatic') {
   start({ name: signed ? 'Orbit · Member' : 'Orbit', url: example + (signed ? '?member=1' : ''), access, scope: { ...defaults, waitMs: 85 } })
 }
 
-const drawing = <svg className="route-print" viewBox="0 0 650 360" fill="none" aria-hidden="true">
-  <g stroke="currentColor" strokeWidth="1.15">
-    {Array.from({ length: 56 }, (_, i) => {
-      const t = i / 55
-      return <path key={i} d={[
-        'M 34 259',
-        'C 205 259', 90 + 120*t, 28 + 90*t, 293 + 19*t, 28 + 90*t,
-        'C', 502 - 114*t, 28 + 90*t, 72 + 173*t, 215 + 110*t, 334 + 7*t, 215 + 110*t,
-        'C', 470 + 115*t, 215 + 110*t, 415 + 27*t, 105, '616 105',
-      ].join(' ')}/>
-    })}
-  </g>
-  {[34, 616].map((x, i) => <g key={x} transform={'translate(' + x + ' ' + (i ? 105 : 259) + ')'}>
-    <circle r="14" stroke="currentColor" strokeOpacity=".35" strokeDasharray="2 2"/>
-    <circle r="7" fill="currentColor"/><circle r="2.4" fill="white"/>
-  </g>)}
-</svg>
+const install = 'git clone https://github.com/vaibhav0806/faunus.git && cd faunus && npm ci && npm start'
 
-export function Welcome({ start, pending, history, openMap }: {
+export function LocalSetup({ close }: { close: () => void }) {
+  const [result, setResult] = useState('')
+  return <Modal title="Scan an app locally" close={close}>
+    <div className="setup local-setup">
+      <p className="sub">Faunus runs Chromium on your computer. Your maps and sign-in sessions stay there.</p>
+      <div>
+        <h3>Start Faunus in a terminal</h3>
+        <p className="sub">Use Node.js 22.18 or newer. Already cloned the repo? Run <code>npm start</code> inside it.</p>
+        <div className="install"><code>{install}</code>
+          <button className="icon" aria-label="Copy setup command" title="Copy setup command" onClick={async () => {
+            try { await navigator.clipboard.writeText(install); setResult('Copied') }
+            catch { setResult('Select and copy the command above.') }
+          }}>{result === 'Copied' ? <Check/> : <Copy/>}</button></div>
+        {result && <small role="status">{result}</small>}
+      </div>
+      <div><h3>Open your local workspace</h3><p className="sub">When the terminal says Faunus is ready, open it and enter a test app URL.</p></div>
+      <a className="primary large" href="http://127.0.0.1:4317/" target="_blank" rel="noreferrer">Open local workspace<ArrowUpRight/></a>
+      <a className="text-button" href="https://github.com/vaibhav0806/faunus#run-locally" target="_blank" rel="noreferrer">Setup guide on GitHub<ArrowUpRight/></a>
+    </div>
+  </Modal>
+}
+
+export function Welcome({ start, pending, history, openMap, openFile, local }: {
+  openFile: () => void; local: () => void
   start: Start; pending: boolean; history: Summary[]; openMap: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
@@ -220,28 +227,43 @@ export function Welcome({ start, pending, history, openMap }: {
   const rows = [...projects.values()].filter(([map]) =>
     [map.name, map.url, map.viewport].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
   return <main className="welcome">
-    <section className="intro">
-      <div className="home-inner">
-        <div className="launch">
-          <h1>Map your web app</h1>
-          <p className="lead">See where each click leads, replay a path and compare versions.</p>
+    <section className="intro home-inner">
+      <div className="launch">
+        <h1>{hosted ? 'Review a map' : 'Map an app'}</h1>
+        {hosted ? <>
+          <p className="lead">Open an exported map with screenshots, or pick two runs to compare them. Files stay in this tab until you reload.</p>
+          <div className="open-actions">
+            <button className="primary large" onClick={openFile} disabled={pending}><FolderOpen/>Open map files</button>
+            <button className="secondary large" onClick={local}>Scan locally<ArrowUpRight/></button>
+          </div>
+        </> : <>
+          <p className="lead">Start with a test URL. Faunus records the screens it reaches and the clicks between them.</p>
           <Setup start={start} pending={pending}/>
-        </div>
-        {drawing}
+        </>}
       </div>
+      <aside className="help-rail">
+        {hosted ? <>
+          <h3>Need a map file?</h3>
+          <p>Choose Export map in the local workspace, then Download with screenshots.</p>
+          <a className="text-button" href="/#sample">See a recorded check<ArrowUpRight/></a>
+        </> : <>
+          <h3>Try a local scan</h3>
+          <p>Explore a small project tracker, replay a path, then add a Schedule tab and compare the two versions.</p>
+          <button className="text-button" disabled={pending} onClick={() => startDemo(start)}><Play/>Run local example</button>
+        </>}
+      </aside>
     </section>
     <section className="library home-inner">
       {history.length ? <>
         <div className="library-title">
-          <h2>Saved maps <span>{projects.size}</span></h2>
-          <button className="text-button try-example" disabled={pending} onClick={() => startDemo(start)}><Play/>Try Orbit</button>
+          <h2>{hosted ? 'Maps in this tab' : 'Saved maps'} <span>{projects.size}</span></h2>
           <label className="url-field search"><Search/><input type="search" placeholder="Find a map" value={query}
             onChange={e => setQuery(e.target.value)} aria-label="Search saved maps"/></label>
         </div>
         <div className="recent-list">
           {rows.map(([map, ...other]) => <button key={map.project} className="recent" onClick={() => openMap(map.id)} disabled={pending}>
-            <img src={'/api/maps/' + map.id + '/s1.jpg'} loading="lazy" alt=""/>
-            <span className="map-name"><strong>{map.authenticated && <LockKeyhole aria-label="Signed in"/>}{map.name}</strong><small title={map.url}>{map.resumable && 'Paused · '}{map.guided && 'Guided · '}{map.url}</small></span>
+            <img src={preview(map.id)} loading="lazy" alt=""/>
+            <span className="map-name"><strong>{map.authenticated && <LockKeyhole aria-label="Signed in"/>}{map.name}</strong><small title={map.url}>{map.id === exampleId && 'Example · '}{map.resumable && 'Paused · '}{map.guided && 'Guided · '}{map.url}</small></span>
             {map.viewport && <span className="map-device">{map.viewport === 'mobile' ? <Smartphone/> : <Monitor/>}<span>{map.viewport}</span></span>}
             <span className="map-size">{map.count} {map.count === 1 ? 'state' : 'states'}</span>
             <span className="map-version"><History/>v{other.length + 1}</span>
@@ -251,16 +273,27 @@ export function Welcome({ start, pending, history, openMap }: {
             <button className="secondary" onClick={() => setQuery('')}>Clear search</button></div>}
         </div>
       </> : <div className="example">
-        <div className="sample-frames" aria-hidden="true">{[1, 4, 5].map(n => <img key={n} src={'/s' + n + '.jpg'} alt=""/>)}</div>
-        <div><h2>Try a sample app</h2><p className="sub">Explore Orbit, a local project tracker. Open a project, replay a click and see what changes when you add a Schedule tab.</p></div>
-        <button className="secondary" disabled={pending} onClick={() => startDemo(start)}>Explore Orbit<ArrowRight/></button>
+        <div>
+          <h2>{hosted ? 'No files open' : 'Saved maps'}</h2>
+          <p className="sub">{hosted ? 'Open an exported map to inspect a recording.' : 'Your scans and earlier versions will appear here.'}</p>
+        </div>
+        {!hosted && <a className="secondary" href="https://faunus.0xvaibhav.com/workspace/" target="_blank" rel="noreferrer">View a GitHub map<ArrowUpRight/></a>}
       </div>}
     </section>
   </main>
 }
 
 export function Guide({ close }: { close: () => void }) {
-  return <Modal title="How Faunus works" close={close}>
+  if (hosted) return <Modal title="Review a recorded run" close={close}>
+    <div className="guide">
+      <section><MapIcon/><div><h3>Follow the recorded clicks</h3><p>Select a state to see its path. Choose View steps to read the screenshots at full size. The GitHub example is a guided scan of Faunus’s public repository.</p></div></section>
+      <section><ScanLine/><div><h3>Check coverage</h3><p>See which actions were tried and which were skipped or stopped. An unvisited path may still exist.</p></div></section>
+      <section><History/><div><h3>Compare runs</h3><p>Choose Open file and select two map files from the same project. Open the newer one and choose Compare.</p></div></section>
+      <section><Share2/><div><h3>Keep your files local</h3><p>Files open in this tab only. Use Scan locally to start a new scan or replay a journey in a live browser.</p></div></section>
+      <a className="text-button" href="/">Back to the Faunus website<ArrowUpRight/></a>
+    </div>
+  </Modal>
+  return <Modal title="How Faunus works"  close={close}>
     <div className="guide">
       <section><ScanLine/><div><h3>Start with a test URL</h3><p>Full scan follows links on the same origin and compares each rendered page. It can skip a repeated action after two similar pages give the same result. Quick scan samples fewer controls. All controls follows page order within your limits.</p></div></section>
       <section><History/><div><h3>Continue a full scan</h3><p>Pause a public scan and resume from Map details. Faunus checks the start page again before continuing. A refresh creates a new version. Scans with form files or sign-in need a fresh start.</p></div></section>
@@ -268,7 +301,7 @@ export function Guide({ close }: { close: () => void }) {
       <section><MousePointer2/><div><h3>Choose your clicks</h3><p>Guided and signed-in runs pause at each new view. Select controls to explore, skip a view or finish with the map so far. Faunus can revisit an approved path to reach its next step.</p></div></section>
       <section><MapIcon/><div><h3>Find a state</h3><p>Each card is a distinct view. Press / to search by state, address or control. Use Find a journey to match words across the steps in a saved path. Open Map details to see which paths stopped and why.</p></div></section>
       <section><MousePointer2/><div><h3>Replay a path</h3><p>Select a card and move through its steps in the bottom strip. Choose another route under “Other ways here”. Replay follows the clicks up to the selected step and compares observed content and controls.</p></div></section>
-      <section><RefreshCw/><div><h3>Compare versions</h3><p>Refresh map saves a new version. In Changes, pick an earlier version and click a blue outline to zoom in on a visual difference. “Not seen” means the scan didn’t reach that view. It may still exist.</p></div></section>
+      <section><RefreshCw/><div><h3>Compare versions</h3><p>Refresh map saves a new version. In Compare, pick an earlier version and click a blue outline to zoom in on a visual difference. “Not seen” means the scan didn’t reach that view. It may still exist.</p></div></section>
       <section><Share2/><div><h3>Share a review</h3><p>Choose Share path or Share comparison. Add a note and copy the text or download a file with screenshots. It opens offline. Check for private information before sharing.</p></div></section>
       <section><SlidersHorizontal/><div><h3>Test local forms and routes</h3><p>For a localhost app, add a JSON file in Options to test a named GET form. Start the viewer with <code>npm run serve -- --source ./app</code> to compare visited paths with source routes. Point it at the project root.</p></div></section>
       <p className="fineprint">Use disposable test data. The viewer blocks writes and unconfigured submissions, but a link or script can still change data. URLs, labels and screenshots are stored locally.</p>

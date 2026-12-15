@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Check, Copy, Download, LoaderCircle } from 'lucide-react'
+import { download, imageData } from './archive.ts'
+import { Check, Copy, Download, FileJson, LoaderCircle } from 'lucide-react'
 import { controlLabel, pathLabels, titleOf, type Screen, type Snapshot } from '../src/model.ts'
 import { frames, Modal, sample, shot } from './shared.tsx'
 import type { Difference } from './Evidence.tsx'
@@ -31,18 +32,6 @@ function comparisonStep(map: Snapshot, screen: Screen, action: string) {
   const last = path.at(-1)!
   const location = [path[0].location, ...path.slice(1).map(step => step.action)].join(' → ')
   return { ...last, action, location }
-}
-
-async function imageData(url: string) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error('Missing screenshot')
-  const blob = await response.blob()
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = reject
-    reader.readAsDataURL(blob)
-  })
 }
 
 function urlNote(map: Snapshot, before?: Snapshot) {
@@ -109,11 +98,40 @@ async function saveReview({ name, heading, subject, summary, findings, note, url
     section.append(img)
   })
   const file = new Blob(['<!doctype html>', page.documentElement.outerHTML], { type: 'text/html;charset=utf-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+  download(file, name)
+}
+
+export function ExportDialog({ map, close }: { map: Snapshot; close: () => void }) {
+  const [progress, setProgress] = useState<number>()
+  const [error, setError] = useState('')
+  const name = 'faunus-' + map.id
+  async function save() {
+    setError('')
+    setProgress(0)
+    try {
+      const images: Record<string, string> = {}
+      for (const [i, state] of map.states.entries()) {
+        images[state.id] = await imageData(shot(map, state))
+        setProgress(i + 1)
+      }
+      download(new Blob([JSON.stringify({ map, images })], { type: 'application/json' }), name + '.map.json')
+      close()
+    } catch {
+      setError('A screenshot could not be read. Check that the local workspace is still running.')
+    } finally { setProgress(undefined) }
+  }
+  return <Modal title="Export map" close={close}>
+    <div className="setup">
+      <p className="sub">Open this run with <b>Open file</b> in the <a href="https://faunus.0xvaibhav.com/workspace/" target="_blank" rel="noreferrer">Faunus web workspace</a>. Include an earlier run as a second file to compare them.</p>
+      <p className="warning fineprint">Review before sharing. Files include page URLs, query parameters, control labels and any source paths captured.</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="primary large" disabled={progress !== undefined} onClick={save}>
+        {progress !== undefined ? <><LoaderCircle className="spin"/>Preparing {progress} of {map.states.length}</> :
+          <><Download/>Download with screenshots</>}
+      </button>
+      <a className="secondary" href={'/api/maps/' + map.id} download={name + '.json'}><FileJson/>JSON only · no screenshots</a>
+    </div>
+  </Modal>
 }
 
 export function ReviewDialog({ map, state, version, close, comparison }: {

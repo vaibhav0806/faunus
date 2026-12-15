@@ -1,8 +1,59 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { followPath, maxReplaySteps, titleOf, type Screen, type Snapshot } from '../src/model.ts'
+import { followPath, maxReplaySteps, summaryOf, titleOf, type Screen, type Snapshot, type Summary } from '../src/model.ts'
+import { readArchive, type Archive } from './archive.ts'
+
+export const hosted = import.meta.env.MODE === 'hosted'
+const opened = new Map<string, Archive>()
+export let exampleId: string | undefined
+
+export async function loadExample() {
+  if (exampleId) return exampleId
+  const response = await fetch('/examples/github.json')
+  if (!response.ok) throw new Error('Could not open the GitHub example.')
+  const archive = readArchive(await response.json())
+  exampleId = archive.map.id
+  opened.set(exampleId, archive)
+  return exampleId
+}
+
+export async function openFiles(files: File[]) {
+  const maps: Archive[] = []
+  for (const file of files) {
+    if (file.size > 256 * 1024 * 1024) throw new Error('Choose a map under 256 MB.')
+    const content = await file.text()
+    let value: unknown
+    try { value = JSON.parse(content) } catch { throw new Error('Choose a valid Faunus map file.') }
+    const archive = readArchive(value)
+    if (archive.map.id === exampleId) throw new Error('The GitHub example is already open.')
+    maps.push(archive)
+  }
+  for (const archive of maps) opened.set(archive.map.id, archive)
+  return maps.sort((a, b) => b.map.createdAt.localeCompare(a.map.createdAt))[0].map.id
+}
+
+export function listMaps(): Promise<Summary[]> {
+  if (!hosted) return request('maps')
+  return Promise.resolve([...opened.values()].map(a => summaryOf(a.map)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+}
+
+export async function loadMap(id: string): Promise<Snapshot> {
+  if (!hosted) return request('maps/' + id)
+  const archive = opened.get(id)
+  if (!archive) throw new Error('Reopen this file to review the map.')
+  return archive.map
+}
+
+export function forgetMap(id: string) {
+  if (id !== exampleId) opened.delete(id)
+}
+
+export function preview(id: string, state = 's1') {
+  return hosted ? opened.get(id)?.images[state] : '/api/maps/' + id + '/' + state + '.jpg'
+}
 
 export async function request<T>(path: string, data?: unknown): Promise<T> {
+  if (hosted) throw new Error('Start the local workspace to use Chromium.')
   const response = await fetch('/api/' + path, data === undefined ? {} : {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
   })
@@ -16,7 +67,7 @@ export function date(iso: string) {
 }
 
 export function shot(map: Snapshot, state: Screen) {
-  return '/api/maps/' + map.id + '/' + state.id + '.jpg'
+  return preview(map.id, state.id)!
 }
 
 export function frames(map: Snapshot, state: Screen) {
@@ -28,7 +79,7 @@ export function caption(map: Snapshot, state: Screen) {
   const title = titleOf(state)
   if (!step) return title.length > 28 ? 'Start page' : title
   const action = map.states.find(s => s.id === step.from)!.actions[step.index]
-  return title.length > 28 && action.name.length < title.length ? action.name : title
+  return title.length > 24 && action.name.length < title.length ? action.name : title
 }
 
 export function stateAddress(map: Snapshot, state: Screen) {

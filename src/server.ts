@@ -141,7 +141,7 @@ export async function serve(port: number, library = new Library(), sourceFolder?
       if (pathname === '/example/' || pathname === '/example') return file(res, join(root, 'example/index.html'))
       if (/^\/example\/(orbit\.css|orbit\.js)$/.test(pathname)) return file(res, join(root, pathname))
       if (pathname === '/') return file(res, join(root, 'dist/index.html'))
-      if (/^\/assets\/[\w.-]+$/.test(pathname) || /^\/s[145]\.jpg$/.test(pathname) || pathname === '/mark.svg')
+      if (/^\/assets\/[\w.-]+$/.test(pathname) || pathname === '/mark.svg')
         return file(res, join(root, 'dist', pathname))
     }
     if (method === 'POST') {

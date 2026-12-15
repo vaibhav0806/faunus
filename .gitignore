@@ -13,3 +13,9 @@ storage-state*.json
 statewalk-field-*
 verification-engineering.md
 faunus/compose.yaml
+faunus/public/workspace/
+*.map.json
+faunus-*.html
+faunus-*.json
+statewalk-*.html
+statewalk-*.json

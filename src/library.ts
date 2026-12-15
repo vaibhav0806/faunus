@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { RateLimitError, type RateLimit, type Screen, type Snapshot, type Summary } from './model.ts'
+import { RateLimitError, summaryOf, type RateLimit, type Screen, type Snapshot, type Summary } from './model.ts'
 import { discover, replay, type MappingOptions } from './mapper.ts'
 
 export function isId(value: string) {
@@ -35,8 +35,7 @@ export class Library {
     for (const entry of entries) {
       if (!entry.isDirectory() || !isId(entry.name)) continue
       try {
-        const { project, previous, id, name, url, createdAt, states, scope, authenticated, guided, resumable } = await this.map(entry.name)
-        snapshots.push({ project, previous, id, name, url, createdAt, authenticated, guided, resumable, count: states.length, viewport: scope.viewport })
+        snapshots.push(summaryOf(await this.map(entry.name)))
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }

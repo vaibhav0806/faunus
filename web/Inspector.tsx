@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowLeft, CircleAlert, ChevronRight, Check, Expand, Footprints, LoaderCircle, Play, Share2, X } from 'lucide-react'
+import { ArrowRight, ArrowLeft, CircleAlert, ChevronRight, Check, Expand, Footprints, LoaderCircle, Play, Search, Share2, X } from 'lucide-react'
 import { controlLabel, maxReplaySteps, needsCli, outcomeOf, pathLabels, stoppedAt, titleOf, type Job, type Replay, type Screen, type Snapshot, type Step } from '../src/model.ts'
-import { frames, Modal, route, shot } from './shared.tsx'
+import { frames, hosted, Modal, route, shot } from './shared.tsx'
 import { ReviewDialog } from './Review.tsx'
 
 function alternatePath(map: Snapshot, state: Screen) {
@@ -12,6 +12,7 @@ export function PathBar({ map, destination, state, version, stepTo, run, busy }:
   map: Snapshot; destination: Screen; state: Screen; version: number; stepTo: (i: number) => void; run: () => void; busy: boolean
 }) {
   const [sharing, setSharing] = useState(false)
+  const [viewing, setViewing] = useState(false)
   const strip = useRef<HTMLDivElement>(null)
   const cursor = state.path.length
   const alternate = alternatePath(map, state)
@@ -38,18 +39,54 @@ export function PathBar({ map, destination, state, version, stepTo, run, busy }:
     </div>
     <div className="path-actions">
       <button className="secondary" onClick={() => setSharing(true)} disabled={busy}><Share2/>Share path</button>
-      {needsCli(map) ? <small>Replay with the original CLI options.</small> :
+      {hosted ? <button className="primary" onClick={() => setViewing(true)}><Expand/>View steps</button> :
+        needsCli(map) ? <small>Replay with the original CLI options.</small> :
         <button className="primary" disabled={busy} onClick={run} aria-label={alternate ? 'Replay selected path' : 'Replay saved path'}>
           <Play/>{map.authenticated ? 'Sign in & replay' : 'Replay'}{cursor > 0 && !map.authenticated && <span>{cursor} {cursor === 1 ? 'step' : 'steps'}</span>}</button>}
     </div>
+    {viewing && <RecordedSteps map={map} state={destination} initial={cursor} close={() => setViewing(false)}/>}
     {sharing && <ReviewDialog map={map} state={state} version={version} close={() => setSharing(false)}/>}
   </section>
+}
+
+function RecordedSteps({ map, state, initial, close }: { map: Snapshot; state: Screen; initial: number; close: () => void }) {
+  const [index, setIndex] = useState(initial)
+  const steps = frames(map, state)
+  const labels = ['Start page', ...pathLabels(map, state)]
+  const active = steps[index]
+  const current = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    function arrow(event: KeyboardEvent) {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        setIndex(i => Math.max(0, Math.min(steps.length - 1, i + (event.key === 'ArrowRight' ? 1 : -1))))
+      }
+    }
+    document.addEventListener('keydown', arrow)
+    return () => document.removeEventListener('keydown', arrow)
+  }, [index, steps.length])
+  return <Modal title={'Recorded path · ' + titleOf(state)} close={close} wide>
+    <div className="replay-content">
+      <div className="step-strip">{labels.map((label, i) => <button key={i} ref={index === i ? current : null}
+        aria-pressed={index === i} onClick={() => setIndex(i)}>{i + 1}. {label}</button>)}</div>
+      <div className="replay-frame"><img className="full-shot" src={shot(map, active)} alt={titleOf(active)}/></div>
+      <div className="form-line">
+        <span className="status-line">Capture {index + 1} of {steps.length} · {titleOf(active)}</span>
+        <div className="toggle">
+          <button disabled={!index} onClick={() => setIndex(index - 1)}><ArrowLeft/>Previous</button>
+          <button disabled={index === steps.length - 1} onClick={() => setIndex(index + 1)}>Next<ArrowRight/></button>
+        </div>
+      </div>
+    </div>
+  </Modal>
 }
 
 export function Inspector({ map, state, version, select, close, previousStep, busy }: {
   map: Snapshot; state: Screen; version: number; select: (id: string, path?: Step[]) => void; close: () => void; previousStep: () => void; busy: boolean
 }) {
   const [zoom, setZoom] = useState(false)
+  const [filter, setFilter] = useState('')
   const title = titleOf(state)
   const steps = pathLabels(map, state)
   const actions = state.actions.filter(a => a.outcome.kind === 'state')
@@ -61,6 +98,9 @@ export function Inspector({ map, state, version, select, close, previousStep, bu
     const reason = stop && stop !== action ? 'Never reached. Faunus couldn’t tell which “' + stop.name + '” to click earlier.' : outcome.reason
     return [{ action, reason, warning: outcome.kind === 'failed' || outcome.kind === 'ambiguous' }]
   })
+  const term = filter.trim().toLowerCase()
+  const filtered = term ? skipped.filter(({ action, reason }) =>
+    [controlLabel(original, action), reason].some(value => value.toLowerCase().includes(term))) : skipped
   const alternate = alternatePath(map, state)
   const incoming = map.states.flatMap(s => s.actions.flatMap((a, index) => {
     if (a.outcome.kind !== 'state' || a.outcome.to !== state.id) return []
@@ -96,8 +136,8 @@ export function Inspector({ map, state, version, select, close, previousStep, bu
             <span><b>{name}</b><small>From {from.id.toUpperCase()} · {titleOf(from)}</small></span><ChevronRight/>
           </button>)}
         </details>}
-        <div className="section-title"><h3>Where you can go</h3><small>{actions.length}</small></div>
-        {!actions.length && <p className="sub">No outgoing transitions recorded.</p>}
+        {actions.length ? <div className="section-title"><h3>Where you can go</h3><small>{actions.length}</small></div> :
+          <p className="sub">{map.guided ? 'This recorded path ends here. Other controls may lead to more views.' : 'No outgoing transitions recorded.'}</p>}
         {map.states.length === 1 && !busy && <p className="sub">Try a page with test data, a longer settle time, or a saved test login from the CLI.</p>}
         {steps.length >= maxReplaySteps && <p className="sub">This path has reached {maxReplaySteps} clicks. Choose a shorter path to continue.</p>}
         {actions.map((a, i) => {
@@ -110,9 +150,13 @@ export function Inspector({ map, state, version, select, close, previousStep, bu
             <span><b>{controlLabel(original, a)}</b><small>{next.id.toUpperCase()} · {titleOf(next)}</small></span><ArrowRight/>
           </button>
         })}
-        {(skipped.length + state.omitted) > 0 && <details open={!actions.length || skipped.some(a => a.warning)}>
+        {(skipped.length + state.omitted) > 0 && <details open={(!map.guided && !actions.length) || skipped.some(a => a.warning)}>
           <summary>Other controls ({skipped.length + state.omitted})</summary>
-          {skipped.map(({ action, reason, warning }, i) => <div className="action" key={i}>
+          {skipped.length > 10 && <label className="url-field search">
+            <Search/><input type="search" aria-label="Filter other controls" placeholder="Filter by control or reason" value={filter} onChange={e => setFilter(e.target.value)}/>
+          </label>}
+          {term && !filtered.length && <p className="sub">No matching controls.</p>}
+          {filtered.map(({ action, reason, warning }, i) => <div className="action" key={i}>
             <span><b>{controlLabel(original, action)}</b><small className={warning ? 'warning' : ''}>{reason}</small>
               {action.outcome.kind === 'grouped' && action.outcome.examples && <span className="sample-proof">
                 Tested on {action.outcome.examples.map(({ from }) => <button key={from}

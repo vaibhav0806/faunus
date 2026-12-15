@@ -163,7 +163,7 @@ function MapCanvas({ map, selected, select, clear, busy, memory }: Props) {
         if (!primary) alternate = true
         const highlight = selected?.path.some(s => s.from === state.id && s.index === i)
         if (!primary && !all && !highlight) continue
-        const color = highlight ? '#204fdf' : !primary ? '#8793a3' : '#a1a8ae'
+        const color = highlight ? 'var(--accent)' : !primary ? 'var(--muted)' : 'var(--link)'
         edges.push({
           id: state.id + '-' + i, source: state.id, target: dest.id,
           type: primary ? 'default' : 'smoothstep',
@@ -173,7 +173,7 @@ function MapCanvas({ map, selected, select, clear, busy, memory }: Props) {
           markerEnd: { type: MarkerType.ArrowClosed, color, width: highlight ? 10 : 13, height: highlight ? 10 : 13 },
           label: highlight && vertical ? action.name.slice(0, 24) : undefined,
           labelStyle: { fontSize: 13, fontWeight: 650, fill: color },
-          labelBgStyle: { fill: '#f3f4f1' }, labelBgPadding: [5, 3],
+          labelBgStyle: { fill: 'var(--canvas)' }, labelBgPadding: [5, 3],
           ariaLabel: titleOf(state) + ' to ' + titleOf(dest) + ' via ' + action.name,
         })
       }
@@ -267,9 +267,9 @@ function MapCanvas({ map, selected, select, clear, busy, memory }: Props) {
       nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
       onMoveStart={() => setPreview(undefined)} onPaneClick={clear} minZoom={0.02} maxZoom={2}
       proOptions={{ hideAttribution: true }} preventScrolling attributionPosition="bottom-right">
-      {zoom >= 29 && <Background variant={BackgroundVariant.Cross} color="#d5d9d6" gap={38} size={5} lineWidth={1}/>}
-      {compact && !busy && <MiniMap<ScreenNode> pannable zoomable ariaLabel="Map overview" maskColor="#e1e5e1bd"
-        nodeColor={node => node.data.active || node.data.route ? '#204fdf' : '#aeb6bb'} onNodeClick={(_, node) => select(node.id)}
+      {zoom >= 29 && <Background variant={BackgroundVariant.Cross} color="var(--grid)" gap={38} size={5} lineWidth={1}/>}
+      {compact && !busy && <MiniMap<ScreenNode> pannable zoomable ariaLabel="Map overview" maskColor="var(--mask)"
+        nodeColor={node => node.data.active || node.data.route ? 'var(--accent)' : 'var(--link)'} onNodeClick={(_, node) => select(node.id)}
         style={positions.tall ? { width: 78, height: 180 } : { width: 145, height: 74 }}/>}
     </ReactFlow>
     {preview && <div key={preview.state.id} aria-hidden className="hover-state"

@@ -12,6 +12,7 @@ import { retryWindow } from '../src/browser.ts'
 import { parseForms } from '../src/forms.ts'
 import { sourceRoutes } from '../src/routes.ts'
 import { compare, compareViews, groupNavigation } from '../src/compare.ts'
+import { readArchive, type Archive } from '../web/archive.ts'
 
 const challenge = await readFile(new URL('fixtures/challenge.html', import.meta.url))
 
@@ -33,6 +34,26 @@ function destination(state: Screen, name: string) {
   assert.equal(action.outcome.kind, 'state')
   return action.outcome.to
 }
+
+test('the bundled map opens with screenshots, and malformed evidence cannot redirect or break a path', async () => {
+  const raw = await readFile(new URL('../faunus/public/examples/github.json', import.meta.url), 'utf8')
+  const { map } = readArchive(JSON.parse(raw))
+  assert.equal(map.guided, true)
+  assert.ok(map.states.length > 1)
+  assert.equal(countMap(map).failed, 0)
+  assert.throws(() => readArchive(map))
+  function reject(edit: (archive: Archive) => void) {
+    const archive = JSON.parse(raw)
+    edit(archive)
+    assert.throws(() => readArchive(archive), /with screenshots/)
+  }
+  reject(a => { delete a.images.s2 })
+  reject(a => { a.images.s1 = 'https://example.org/track.jpg' })
+  reject(a => { a.map.states[1].path[0].index = -1 })
+  reject(a => { a.map.states[1].url = 'file:///index.html' })
+  reject(a => { a.map.states[0].actions[0].outcome = { kind: 'state', to: 's9999' } })
+  reject(a => { a.map.states[1].actions[0].outcome = { kind: 'grouped', reason: 'Duplicate', examples: [{ from: 's99', index: 2 }] } })
+})
 
 test('discovers five states on one URL, records cycles, and replays a panel from scratch', async t => {
   const url = await fixture(t, challenge)
@@ -249,6 +270,49 @@ test('waits for an API-backed view and an asynchronous busy panel before observi
   t.after(() => { server.close() })
   const map = await scan('http://127.0.0.1:' + (server.address() as AddressInfo).port)
   assert.deepEqual(map.states.map(s => s.heading), ['Settled', 'Complete'])
+})
+
+test('keeps a client-side route and its deferred controls together during discovery and replay', async t => {
+  const url = await fixture(t, `<main><h1>Files</h1><a href="/docs">Docs</a></main>
+    <script>
+      document.querySelector('a').onclick = e => {
+        e.preventDefault()
+        history.pushState({}, '', '/docs')
+        setTimeout(() => {
+          document.querySelector('main').innerHTML = '<h1>Docs</h1><button onclick="this.textContent=123">Read guide</button>'
+        }, 235)
+      }
+    </script>`)
+  const map = await scan(url, { maxDepth: 2 })
+  const [start, docs, guide] = map.states
+  assert.equal(destination(start, 'Docs'), docs.id)
+  assert.equal(docs.url, url + 'docs')
+  assert.equal(docs.heading, 'Docs')
+  assert.equal(destination(docs, 'Read guide'), guide.id)
+  const trace = await replay(map, guide)
+  assert.equal(trace.error, undefined)
+  assert.deepEqual(trace.steps.map(s => s.match), [true, true, true])
+})
+
+test('waits for a delayed link without repeating the click or labeling the result after a sidebar', async t => {
+  const url = await fixture(t, `<button aria-expanded="true">Collapse menu</button>
+    <main><h1>Home</h1><a href="/issues">Issues</a></main>
+    <script>
+      let clicks = 0
+      document.querySelector('a').onclick = e => {
+        e.preventDefault()
+        clicks++
+        setTimeout(() => {
+          history.pushState({}, '', '/issues')
+          document.querySelector('main').innerHTML = '<h1>Issues</h1><a href="/issues/all">All ' + clicks + '</a>'
+        }, 210)
+      }
+    </script>`)
+  const map = await scan(url, { maxDepth: 1 })
+  const [start, issues] = map.states
+  assert.equal(destination(start, 'Issues'), issues.id)
+  assert.equal(titleOf(issues), 'Issues')
+  assert.equal(issues.actions[1].name, 'All 1')
 })
 
 test('waits for a transiently missing page body without reopening the site', async t => {

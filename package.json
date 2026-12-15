@@ -4,22 +4,23 @@
   "private": true,
   "type": "module",
   "description": "Explore a web app, replay its paths and see what changed.",
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "setup": "node src/cli.ts setup",
-    "start": "npm run setup && node src/cli.ts serve",
+    "start": "npm run setup && npm run build && node src/cli.ts serve",
     "serve": "node src/cli.ts serve",
     "faunus": "node src/cli.ts",
     "statewalk": "node src/cli.ts",
     "build": "vite build",
-    "dev:site": "vite faunus",
-    "build:site": "vite build faunus",
+    "build:viewer": "vite build --mode hosted --base /workspace/ --outDir faunus/public/workspace",
+    "dev:site": "npm run build:viewer && vite faunus",
+    "build:site": "npm run build:viewer && vite build faunus",
     "check": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 tests/*.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "5.3.2",
-    "@fontsource-variable/instrument-sans": "5.3.1",
     "@xyflow/react": "12.12.1",
     "lucide-react": "1.91.0",
     "playwright": "1.66.0",

@@ -79,12 +79,12 @@
                   <svg class="i ic-moon" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M17.9 12.5a8 8 0 0 1-10.4-10 8 8 0 1 0 10.4 10Z" />
                   </svg></button
-                ><button class="blackgo" data-enter="session">
+                ><a class="blackgo" href="/workspace/">
                   Open workspace
                   <i class="key" aria-hidden="true"
                     ><svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M5 15 15 5M5.5 5H15v9.5" /></svg
-                  ></i></button
+                  ></i></a
                 ><button class="round menu" aria-label="Menu" data-menu aria-expanded="false" aria-controls="pnav">
                   <span class="bars" aria-hidden="true"><i></i><i></i></span>
                 </button>
@@ -92,12 +92,12 @@
               <nav id="pnav" hidden>
                 <button data-jump="example">Product</button><button data-jump="how">How it works</button
                 ><button data-jump="qa">FAQ</button
-                ><button data-enter="session">
+                ><a href="/workspace/">
                   Open workspace
                   <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M5 15 15 5M5.5 5H15v9.5" />
                   </svg>
-                </button>
+                </a>
               </nav>
             </header>
             <b class="reading" aria-hidden="true"></b>
@@ -528,6 +528,18 @@
                 </details>
                 <details class="faqrow">
                   <summary>
+                    How do I map my own app?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    Choose <a href="/workspace/">Open workspace</a>, then Scan locally. Faunus runs Chromium on
+                    your machine. You can replay a path there, or export the map with screenshots and open it in
+                    this browser. <a href="https://github.com/vaibhav0806/faunus">Get Faunus on GitHub</a>.
+                  </p>
+                </details>
+                <details class="faqrow">
+                  <summary>
                     Is this a live GitHub session?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14M10 3v14" />
                     </svg>
@@ -545,7 +557,7 @@
                     </svg>
                   </summary>
                   <p>
-                    Yes. Open a check in the workspace and choose Edit expectation. Your edit previews the
+                    In the recorded GitHub example, choose Edit expectation. Your edit previews the
                     comparison across both runs. The recorded verdict stays visible, and reloading clears your edit.
                   </p>
                 </details>
@@ -560,8 +572,8 @@
                     </svg>
                   </summary>
                   <p>
-                    Open Share in the workspace to copy the selected check, its steps, the page URL and the expected
-                    and observed values. Review the text before pasting it into an agent or pull request.
+                    Use Share path in a map to copy the steps or export an HTML review with screenshots. The GitHub
+                    example also lets you copy a check’s expected and observed values. Review private data before sharing.
                   </p>
                 </details>
               </div>

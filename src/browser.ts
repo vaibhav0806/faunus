@@ -59,6 +59,7 @@ export type BrowserOptions = {
   traffic?: Snapshot['traffic']
   assets?: AssetCache
   viewerOrigin?: string
+  needsImage?: (key: string) => boolean
   onRevisit?: (source: Screen, live: Visit['live']) => void
 }
 
@@ -154,25 +155,31 @@ async function restrict(context: BrowserContext, origin: string, options: Browse
   }
 }
 
-export async function capture(page: Page) {
+async function capture(page: Page) {
   return page.screenshot({ type: 'jpeg', quality: 78, animations: 'disabled', caret: 'hide',
     mask: [page.locator('input[type=password], input[autocomplete=one-time-code]')], timeout: 5000 })
 }
 
 export type Visit = {
-  page: Page
+  image?: Buffer
   live: Awaited<ReturnType<typeof observe>>
   step: number
   sameView: boolean
 }
 
-async function readView(page: Page, origin: string, waitMs: number, inFlight: Set<Request>, options: BrowserOptions, first: boolean) {
+type PriorView = Pick<Visit['live'], 'key' | 'observation'> & { followingLink: boolean }
+
+async function readView(page: Page, origin: string, waitMs: number, inFlight: Set<Request>, options: BrowserOptions,
+  before: PriorView | undefined, takeImage: (key: string) => boolean) {
   const until = Date.now() + waitMs + 2000
-  const marker = first ? options.startText?.toLowerCase() : undefined
+  const marker = before ? undefined : options.startText?.toLowerCase()
+  const routeDeadline = Date.now() + waitMs + 650
+  let delay = waitMs
   for (;;) {
     try {
       await page.waitForLoadState('domcontentloaded')
-      await page.waitForTimeout(waitMs)
+      await page.waitForTimeout(delay)
+      delay = 80
       while (Date.now() < until && (inFlight.size || await page.evaluate(expected =>
         !document.body || !!document.querySelector('main[aria-busy=true],[role=main][aria-busy=true]') ||
         /^(loading|loading[. …]+|please wait[. …]*)$/i.test(document.body.innerText.trim()) ||
@@ -181,7 +188,18 @@ async function readView(page: Page, origin: string, waitMs: number, inFlight: Se
       }
       if (options.storageState) await checkSession(page, origin, marker, !!options.traffic?.blockedPosts)
       else if (new URL(page.url()).origin !== origin) throw new Error('Navigation left the starting origin.')
-      return await observe(page, options.forms, !!options.storageState)
+      const live = await observe(page, options.forms, !!options.storageState)
+      const sameView = live.key === before?.key
+      if (sameView && before.followingLink && Date.now() < until) continue
+      // A client-side router may update history before replacing the previous view.
+      const previous = before?.observation
+      if (previous && previous.url.split('#')[0] !== live.observation.url.split('#')[0] && previous.bodyHash === live.observation.bodyHash &&
+          previous.heading === live.observation.heading && Date.now() < routeDeadline) continue
+      if (!takeImage(live.key)) return { live, sameView }
+      const image = await capture(page)
+      const after = await observe(page, options.forms, !!options.storageState)
+      if (live.shape === after.shape && live.observation.url === after.observation.url) return { live, sameView, image }
+      if (Date.now() >= until) throw new Error('The view changed while taking its screenshot. Increase the settle time.')
     } catch (error) {
       // Read the new document if a late redirect interrupted inspection. Never retry a click.
       if (Date.now() >= until || !/Execution context was destroyed|There is no document body/.test(String(error))) throw error
@@ -249,12 +267,15 @@ export async function walk(
     if (seed) await seed.dispose()
     if (!response?.ok()) throw new Error('The start page returned HTTP ' + (response?.status() ?? 'error') + '.')
     opening = false
-    let beforeAction: string | undefined
+    let beforeAction: PriorView | undefined
     for (let step = 0; ; step++) {
       options.signal?.throwIfAborted()
-      const live = await readView(page, origin, map.scope.waitMs, inFlight, options, step === 0).finally(forms.check)
+      const visiting = everyStep || step >= path.length
+      const view = await readView(page, origin, map.scope.waitMs, inFlight, options, beforeAction,
+        key => everyStep || visiting && beforeAction?.key !== key && !!options.needsImage?.(key)).finally(forms.check)
+      const { live } = view
       if (documentStatus >= 400) throw new Error('The destination page returned HTTP ' + documentStatus + '.')
-      const next = everyStep || step >= path.length ? await onVisit({ page, live, step, sameView: live.key === beforeAction }) : undefined
+      const next = visiting ? await onVisit({ ...view, step }) : undefined
       const target = path[step] || next
       if (!target) break
       const source = map.states.find(state => state.id === target.from)!
@@ -277,7 +298,9 @@ export async function walk(
             source.background !== live.observation.background || source.focus !== live.observation.focus)
           throw new Error('The path reached a different view. Refresh the map to explore it.')
       }
-      beforeAction = live.key
+      const href = source.actions[target.index].href
+      const followingLink = !!href && href.split('#')[0] !== live.observation.url.slice(origin.length).split('#')[0]
+      beforeAction = { key: live.key, observation: live.observation, followingLink }
       await click(page, live.actions, source.actions, target, exact, options.forms, forms.arm).catch(error => {
         forms.check()
         throw error

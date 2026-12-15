@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { AmbiguousClick } from './observe.ts'
 import { formSummary, parseForms } from './forms.ts'
-import { AssetCache, capture, RateLimitError, readableError, runBrowser, walk, type BrowserOptions, type Visit } from './browser.ts'
+import { AssetCache, RateLimitError, readableError, runBrowser, walk, type BrowserOptions, type Visit } from './browser.ts'
 import { linkParameterChanges } from './compare.ts'
 import { checkStartAddress, SessionError } from './session.ts'
 import { fullPlan } from './exploration.ts'
@@ -59,7 +59,7 @@ export type MappingOptions = BrowserOptions & {
   review?: (state: Screen, choices: number[]) => Promise<{ selected: number[]; finish: boolean }>
 }
 
-type Candidate = Pick<Visit, 'live' | 'sameView'> & { image?: Buffer }
+type Candidate = Omit<Visit, 'step'>
 
 class ChangedWhilePaused extends Error {}
 
@@ -146,13 +146,15 @@ function plan(map: Snapshot, state: Screen, navigation: Set<string>, usedPosts: 
 
 function distinguish(map: Snapshot, group: Screen[], title: string) {
   const labels = new Set<string>()
-  for (const state of group) {
-    const selected = state.actions.filter(a => a.flags?.match(/(pressed|checked|selected)=true/) && a.name !== state.focus)
+  const selected = group.map(state => state.actions.filter(a => a.flags?.match(/(pressed|checked|selected)=true/) && a.name !== state.focus)
+    .map(a => a.name).join(', '))
+  const varies = new Set(selected).size > 1
+  for (const [i, state] of group.entries()) {
     const parent = state.kind === 'Dialog' && map.states.find(s => s.id === state.path.at(-1)?.from)
-    const context = state.background || selected.map(a => a.name).join(', ') || (parent && titleOf(parent))
+    const context = state.background || (varies && selected[i]) || (parent && titleOf(parent))
     const via = stepsOf(map, state).at(-1)
     let label = [title, context].filter(Boolean).join(' · ')
-    if (via && (!context || labels.has(label))) label += ' · ' + actionName(via)
+    if (via && via.name !== label && (!context || labels.has(label))) label += ' · ' + actionName(via)
     if (labels.has(label)) label += ' · ' + state.id.toUpperCase()
     state.label = label
     labels.add(label)
@@ -206,6 +208,7 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   const samples = new Map<Screen, { words: string[]; shape: string; images: string; variable: Set<number> }>()
   const browserOptions: BrowserOptions = {
     ...options, traffic, onBlocked: () => { map.requestsBlocked++ },
+    needsImage: key => !seen.has(key),
     assets: pathIntervalSeconds && !options.storageState ? new AssetCache() : undefined,
     onStart() {
       traffic.starts++
@@ -253,6 +256,12 @@ export async function discover(map: Snapshot, options: MappingOptions) {
         return { ...control, outcome: { kind: 'limited', reason: 'Pending exploration' } }
       }),
     }
+    // On a new page an expanded navigation control can obscure the page's actual heading.
+    const from = path.at(-1)?.from
+    const parent = from && map.states.find(s => s.id === from)
+    if (state.kind === 'Panel' && state.heading && (!parent || parent.focus === state.focus && parent.label === state.heading ||
+        new URL(parent.url).pathname !== new URL(state.url).pathname))
+      state.label = state.heading
     await options.saveImage(id, image)
     if (options.storageState) map.authenticated = true
     samples.set(state, { words: live.text.split(' '), shape: live.shape, images: JSON.stringify(live.images), variable: new Set() })
@@ -337,8 +346,7 @@ export async function discover(map: Snapshot, options: MappingOptions) {
     async function visit(step: Step | undefined, serial: boolean) {
       let result: Candidate | undefined
       try {
-        await walk(browser, map, pathTo(step), browserOptions, async ({ page, live, sameView }) => {
-          const candidate = { live, sameView, image: sameView || seen.has(live.key) ? undefined : await capture(page) }
+        await walk(browser, map, pathTo(step), browserOptions, async candidate => {
           if (!serial) {
             result = candidate
             return
@@ -440,7 +448,7 @@ export async function replay(map: Snapshot, state: Screen, options: BrowserOptio
   const trace: Replay = { state: state.id, recordedAt: new Date().toISOString(), steps: [] }
   await runBrowser(options, async browser => {
     try {
-      await walk(browser, map, state.path, options, async ({ page, live, step }) => {
+      await walk(browser, map, state.path, options, async ({ image, live, step }) => {
         const expected = step === state.path.length ? state : map.states.find(s => s.id === state.path[step].from)!
         const actual = live.observation
         const match = actual.fingerprint === expected.fingerprint
@@ -452,7 +460,7 @@ export async function replay(map: Snapshot, state: Screen, options: BrowserOptio
               ? 'Heading or controls changed' : 'Visible content changed'
         trace.steps.push({
           label: labels[step], url: actual.url, match, difference,
-          image: (await capture(page)).toString('base64'),
+          image: image!.toString('base64'),
         })
         options.progress?.(labels[step], step + 1)
       }, true)

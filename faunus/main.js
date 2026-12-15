@@ -750,10 +750,6 @@ function landingClick(b, d) {
     shareSample(b)
     return true
   }
-  if ('enter' in d) {
-    requestAnimationFrame(bringInWorkspace)
-    return false
-  }
   if ('journey' in d) {
     section = 'work'
     setflow(d.journey)
@@ -1681,13 +1677,6 @@ document.addEventListener('click', (ev) => {
   } else if ('popup' in d) {
     openModal(d.popup, b)
     return
-  } else if ('enter' in d) {
-    section = 'work'
-    move = true
-    rail = false
-    popup = ''
-
-    if (d.enter !== 'session') panel = d.enter
   } else if ('panel' in d) {
     panel = d.panel
     move = true

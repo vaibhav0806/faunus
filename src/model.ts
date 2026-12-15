@@ -200,6 +200,11 @@ export type Summary = Pick<Snapshot, 'id' | 'project' | 'previous' | 'name' | 'u
   viewport: Scope['viewport']
 }
 
+export function summaryOf(map: Snapshot): Summary {
+  const { project, previous, id, name, url, createdAt, authenticated, guided, resumable } = map
+  return { project, previous, id, name, url, createdAt, authenticated, guided, resumable, count: map.states.length, viewport: map.scope.viewport }
+}
+
 export type Replay = {
   state: string
   recordedAt: string
@@ -248,7 +253,7 @@ export function titleOf(state: Screen) {
 
 export function actionName(action: Control) {
   if (action.formCase) return action.formCase + ' · ' + action.name
-  return action.context ? action.context + ' · ' + action.name : action.name
+  return action.context && !action.name.includes(action.context) ? action.context + ' · ' + action.name : action.name
 }
 
 // Keep the real address for the browser and evidence. Only the matching key drops attribution.

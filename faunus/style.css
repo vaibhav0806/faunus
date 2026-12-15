@@ -2729,10 +2729,10 @@ textarea:focus-visible {
     border-radius: 10px;
     font-size: 16px;
   }
-  .mast #pnav button {
+  .mast #pnav :is(button, a) {
     padding: 10px 0;
   }
-  .mast #pnav button:last-child {
+  .mast #pnav :is(button, a):last-child {
     color: var(--lit);
   }
   .tagline p {
@@ -4832,18 +4832,18 @@ textarea:focus-visible {
     animation: dropdown 0.32s var(--speed) both;
     transform-origin: 75% top;
   }
-  .mast #pnav button {
+  .mast #pnav :is(button, a) {
     animation: navstep 0.34s var(--speed) both;
     padding-block: 13px;
   }
-  .mast #pnav button + button {
+  .mast #pnav :is(button, a) + :is(button, a) {
     border-top: 1px solid var(--line);
     animation-delay: 0.035s;
   }
-  .mast #pnav button:nth-child(3) {
+  .mast #pnav :is(button, a):nth-child(3) {
     animation-delay: 0.07s;
   }
-  .mast #pnav button:last-child {
+  .mast #pnav :is(button, a):last-child {
     animation-delay: 0.105s;
     display: flex;
     justify-content: space-between;
@@ -6893,3 +6893,5 @@ section[tabindex='-1']:focus {
   position: absolute;
   inset: 0;
 }
+
+.faqrow p a { color: var(--lit); text-decoration: underline; text-underline-offset: 3px }

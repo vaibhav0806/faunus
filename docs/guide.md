@@ -4,6 +4,14 @@
 
 **Use a test app you control with disposable data.** The browser really clicks controls. A GET request or a client-side action can still have side effects.
 
+## Try the web workspace
+
+[Open the GitHub example](https://faunus.0xvaibhav.com/workspace/). These are saved browser captures of Faunus’s public repository. Select **Clone with GitHub CLI** in the state index or the States view, then choose **View steps**. Use the arrow keys to step from the repository home page to **Code** to the CLI instructions. The captured field shows a command. Faunus never ran that command.
+
+Choose **Coverage** to see what the guided scan included. Only selected controls were clicked. A skipped control may still lead to a working page. The [recorded verification demo](https://faunus.0xvaibhav.com/#sample) uses a separate React repository session.
+
+To review your own files, run Faunus locally and choose **Export map → Download with screenshots**. In the web workspace, choose **Open file** and select the exported `.map.json` file. Select two versions of the same project to use **Compare**. The viewer reads the files in the tab. Reloading clears imported maps, and sharing a URL alone won’t give another reviewer access to your files. For a self-contained handoff use **Share path** or **Share comparison**.
+
 ## Run it locally
 
 Use Node.js 22.18 or newer and npm. From the project folder, run
@@ -15,14 +23,14 @@ npm start
 
 The first start installs Playwright’s Chromium browser for sign-in and its headless shell for mapping. After upgrading from an older build, run `npm run setup` once. Open [Faunus](http://127.0.0.1:4317). Stop the server with Ctrl+C. If the port is busy, run `npm run serve -- --port 4318`.
 
-The workspace builds on first launch. After editing the viewer, run `npm run build` and refresh the browser.
+The workspace builds each time you run `npm start`. After editing the viewer, run `npm run build` and refresh the browser.
 
 ### Try the included app
 
-1. Click **Explore Orbit** or **Try Orbit** on the home screen. Faunus visits a local project tracker. The first map has 9 states and 24 transitions.
+1. Click **Run local example** on the home screen. Faunus visits a local project tracker. The first map has 9 states and 24 transitions.
 2. Press `/`, search for **Swell identity brief** and press Enter. The blue line and bottom strip show the steps to the dialog. Choose **Replay**. Switch between **Saved** and **Replay** at any step to compare screenshots.
 3. Close the replay. Choose **Swell identity** in the strip, then **People** under **Where you can go**. Replay now takes the route through Swell. **Use first path** restores the original direct route.
-4. Choose **Refresh map**, **With Schedule**, then **Refresh map**. The new version has 10 states. In **Changes**, open **Swell identity · Overview**. Look at the navigation and approval status.
+4. Choose **Refresh map**, **With Schedule**, then **Refresh map**. The new version has 10 states. In **Compare**, open **Swell identity · Overview**. Look at the navigation and approval status.
 
 Click the Faunus logo to return home. **Saved maps** lists the latest version of each project. Search by name, URL or device. Choose **All versions** or click the project name above the map to open an earlier snapshot. Deleting a snapshot also removes its screenshots and any CLI replay files in that snapshot’s folder.
 
@@ -32,7 +40,7 @@ Use **Find a journey** in the state index or States view. Try “read the brief 
 
 Press `/` or `Cmd/Ctrl+K` to search in the current view. Select a state to inspect it. The bottom strip keeps the full route as you move between steps with a click or the arrow keys. Replay and sharing use the steps up to the selected frame. **Other ways here** lists recorded alternatives. The browser address can reopen a state and its path on this computer.
 
-**Changes** compares the selected snapshot with an earlier version. Use **Compare with** to switch the baseline. Choose **Side by side** to pan the two captures together or **Overlay** to slide between them. Blue outlines indicate approximate pixel differences between equal-size captures. Click an outline to zoom in. Animation and image compression can produce outlines too. The outlines do not affect state matching or replay. Include **content matches** to inspect visual details even when mapped content and controls match.
+**Compare** compares the selected snapshot with an earlier version. Use **Compare with** to switch the baseline. Choose **Side by side** to pan the two captures together or **Overlay** to slide between them. Blue outlines indicate approximate pixel differences between equal-size captures. Click an outline to zoom in. Animation and image compression can produce outlines too. The outlines do not affect state matching or replay. Include **content matches** to inspect visual details even when mapped content and controls match.
 
 **Share path** and **Share comparison** let you add a note, copy text or download a self-contained HTML review. A teammate can open the file offline. A comparison includes both snapshot IDs, recorded reasons and the available captures with their steps. A state absent from one scan has only one capture. No file is sent automatically.
 
@@ -178,4 +186,4 @@ A snapshot contains a graph, action outcomes, hashes and screenshot references. 
 
 The server listens on `127.0.0.1`. Maps live in `.faunus/<map-id>/` under the working directory. Existing Statewalk installations keep using their `.statewalk/` library. Set `FAUNUS_HOME` to share a storage folder across CLI and viewer launches. A `.retry-<origin hash>` file stores a retry timestamp after a 429 and is removed on the next visit after it expires.
 
-The JSON download contains full metadata and actions. HTML reviews embed screenshots. Review text and HTML omit query strings and fragments from step addresses except for Orbit’s local version and test-member switches. Check URL paths, labels, notes and screenshots for private content before sharing. Local links require the original library and server. Reviews are static files.
+**JSON only** contains full metadata and actions. **Download with screenshots** also includes every captured image. HTML reviews include the selected screenshots. Review text and HTML omit query strings and fragments from step addresses except for Orbit’s local version and test-member switches. Check URL paths, labels, notes and screenshots for private content before sharing. Local links require the original library and server. Reviews are static files.
