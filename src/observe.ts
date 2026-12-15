@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto'
 import type { Page } from 'playwright'
 import { fillForm, type FormCase, type FormPlan } from './forms.ts'
 import { sensitiveAddress } from './session.ts'
-import { ambiguousClick, matchAddress, sameControl, type Control, type Observation, type Step } from './model.ts'
+import { ambiguousClick, matchAddress, menuLabel, navigationPattern, recordName, sameControl, type Control, type Observation, type Screen, type Step } from './model.ts'
 
 type Sample = Pick<Observation, 'url' | 'title' | 'heading' | 'focus' | 'kind' | 'background'> & {
   content: string
   discoveryText: string
   body: string
   images: string[]
+  outputs: string[]
   statuses: string[]
   stateNames: string[]
   layout: string[][]
@@ -75,11 +76,10 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
   const controls: Control[] = []
   const optionGroups = new Map<Element, number>()
   const radioGroups = new Map<Node, Map<string, number>>()
-  let focus = ''
-  let kind: Sample['kind'] = 'Page'
+  let tab: Control | undefined
   // Leave room for other sections below long lists, preserving display order for replay.
   const owner = (el: HTMLElement) => el.closest('[role=listbox],[role=combobox]') || el.parentElement
-  const interactive = '[onclick],[data-action],[aria-controls],[aria-expanded],[aria-haspopup]'
+  const interactive = '[onclick],[data-action],[aria-controls],[aria-expanded],[aria-haspopup],[role=tab],[role=button],[role=menuitem]'
   const extra = new Set<HTMLElement>()
   if (elements.length > 200) {
     const lists = new Set<Element>()
@@ -115,14 +115,6 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
     if (el.matches(':required,[aria-required=true]')) values.push('required=true')
     if (el.matches('[readonly],[aria-readonly=true]')) values.push('readonly=true')
     if (el.matches('[aria-invalid=true]')) values.push('invalid=true')
-    if (role === 'tab' && values.includes('selected=true') && !focus) {
-      kind = 'Tab'
-      focus = name
-    }
-    if (values.includes('expanded=true')) {
-      kind = 'Panel'
-      focus = name
-    }
     const control: Control = { role, name: name || 'Unlabeled ' + role }
     if (role === 'radio') {
       const owner = input && el.name ? el.form || el.getRootNode() : el.closest('[role=radiogroup]')
@@ -143,6 +135,8 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
     }
     if (values.length) control.flags = values.join(' ')
     if (el.closest('nav,[role=navigation]')) control.navigation = true
+    if (el.closest('main,[role=main]')) control.inMain = true
+    if (role === 'tab' && values.includes('selected=true') && (!tab || control.inMain && !tab.inMain)) tab = control
     const group = el.closest<HTMLElement>('li,tr,article,[role=row],[role=listitem]')
     const context = clean(group?.querySelector<HTMLElement>('h2,h3,h4,th,[role=heading],[role=rowheader]')?.innerText)
       || clean(group?.querySelector<HTMLElement>('td,[role=cell],[role=gridcell]')?.innerText)
@@ -164,11 +158,12 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
         control.skip = 'Outside this origin'
       else {
         control.href = dest.pathname + dest.search + dest.hash
-        if (el.hash && !el.hash.startsWith('#/') && dest.pathname === location.pathname &&
+        if (!control.interactiveLink && el.hash && !el.hash.startsWith('#/') && dest.pathname === location.pathname &&
           dest.search === location.search && document.getElementById(el.hash.slice(1))) control.skip = 'Page anchor'
       }
     }
     if (!control.skip && (values.includes('selected=true') && (role === 'tab' || role === 'option') ||
+      role === 'menuitemradio' && values.includes('checked=true') ||
       values.includes('current=page') && control.href === location.pathname + location.search + location.hash))
       control.skip = 'Already selected'
     if (target && controls.length === target.index) {
@@ -181,6 +176,12 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
     controls.push(control)
   }
   if (target) return null
+  let kind: Sample['kind'] = 'Page'
+  let focus = ''
+  if (tab) {
+    kind = 'Tab'
+    focus = clean(selected[controls.indexOf(tab)].innerText) || tab.name
+  }
   let background: string | undefined
   let behind: string[][] | undefined
   if (dialog) {
@@ -216,13 +217,30 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
   }
   const images = all(root, 'img').filter(visible).slice(0, 80)
     .map(el => (el.getAttribute('src') || '').slice(0, 1024) + ' ' + el.getAttribute('alt'))
-  const statuses = all(root, '[role=status],[role=alert],[data-faunus-state],[data-statewalk-state]').filter(visible).map(readText)
+  const statuses = all(root, '[role=status],[role=alert],[data-faunus-state],[data-statewalk-state]').filter(visible)
+    .filter(el => {
+      // A nonmodal cookie notice stays in the capture, but its absence should
+      // not prevent an unrelated click. Explicit state markers always win.
+      if (el.closest('main,[role=main],dialog,[role=dialog],[role=alertdialog],[data-faunus-state],[data-statewalk-state]') ||
+          !/\bwe use (?:optional )?cookies\b/i.test(el.innerText)) return true
+      const container = el.closest('[role=banner],aside,section') || el.parentElement
+      if (!container || container === document.body || container.querySelector('main,[role=main]')) return true
+      const buttons = all(container, 'button,[role=button]').filter(visible).map(label)
+      return !(buttons.some(b => /^accept( all)?( cookies)?$/i.test(b)) &&
+        buttons.some(b => /^reject( all)?( cookies)?$/i.test(b)))
+    }).map(el => readText(el).trim() || clean(el.getAttribute('aria-label'))).filter(Boolean)
   const stateNames = all(root, '[data-faunus-state],[data-statewalk-state]').filter(visible).map(el => clean(el.dataset.faunusState ?? el.dataset.statewalkState))
   // Compare the shape of the rendered page without saving field values or article text.
   const layout = all(root, 'main,article,aside,form,fieldset,details,table,h1,h2,h3,[role=main],[role=tablist],[role=listbox]')
     .filter(visible).slice(0, 200).map(el => [el.tagName, el.getAttribute('role') || '',
       el instanceof HTMLFormElement ? el.method : '', el.getAttribute('action') || ''])
+  const outputs: string[] = []
   for (const el of selected) {
+    // Read-only outputs such as clone commands don't appear in innerText.
+    if (el instanceof HTMLInputElement && el.readOnly && !el.form && ['text', 'url'].includes(el.type) &&
+        (!el.autocomplete || el.autocomplete === 'off') &&
+        !/password|passcode|token|secret|otp|one.time|api.?key/i.test([el.id, el.name, label(el)].join(' ')))
+      outputs.push(el.value.slice(0, 4096))
     if (el.matches('input,textarea,select,[role=textbox],[role=combobox]'))
       layout.push([el.tagName, el.getAttribute('type') || '', el.getAttribute('name') || '',
         el.getAttribute('autocomplete') || '', el.getAttribute('pattern') || ''])
@@ -230,7 +248,7 @@ function inspect(target: { index: number; expected: Control } | null): Sample | 
       layout.push([el.tagName, el.getAttribute('onclick') || '', el.getAttribute('data-action') || '', el.getAttribute('aria-haspopup') || ''])
   }
   return { url: location.href, title: clean(document.title), heading, kind, focus, background, behind, backdrop,
-    controls, content, discoveryText, body, images, statuses, stateNames, layout,
+    controls, content, discoveryText, body, images, outputs, statuses, stateNames, layout,
     omitted: Math.max(0, elements.length - controls.length) }
 }
 
@@ -242,6 +260,23 @@ function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24)
 }
 
+// For exploration only. Mask a record name in the heading, never arbitrary numbers,
+// prices or unmarked status text elsewhere on the page.
+export function sampleHash(live: Awaited<ReturnType<typeof observe>>, parent?: Screen) {
+  const view = live.observation
+  const source = parent?.url === view.url ? parent : view
+  const name = recordName(source)
+  if (!name || !view.heading.toLowerCase().endsWith(source.heading.toLowerCase())) return view.contentHash
+  // A word in a URL can be a status such as "overdue". Only mask a handle
+  // when the page or its enclosing record also has its own tab links.
+  if (!/^\d+$/.test(name) && !navigationPattern({ ...view, actions: live.actions }) &&
+      !(parent && recordName(parent) === name && navigationPattern(parent))) return view.contentHash
+  const start = live.text.indexOf(view.heading)
+  if (start < 0) return view.contentHash
+  const end = start + view.heading.length
+  return digest([live.text.slice(0, end - name.length), live.text.slice(end), live.images])
+}
+
 const writes = /\b(delete|remove|destroy|discard|erase|uninstall|reset|revoke|disable|deactivate|logout|log out|sign out|sign up|sign in|login|log in|purchase|checkout|pay|buy|order now|donate|submit|publish|send|invite|upload|download|share|create|save|update|confirm|subscribe|unsubscribe|install|deploy|execute|run|start trial|join|accept|allow|apply|add to|mark as|duplicate|move to|enable|connect|unlink|approve|reject|ban|restore|merge|redeem|follow|like|post|book now)\b/i
 
 export function skipReason(control: Control): string | undefined {
@@ -250,14 +285,35 @@ export function skipReason(control: Control): string | undefined {
   try { url = decodeURIComponent(url) } catch { return 'Invalid link' }
   const words = (control.name + ' ' + url).replace(/[_-]/g, ' ')
   if (writes.test(words) || /\bclear (all|completed|history|data|cache|cart|messages|notifications)\b/i.test(words) ||
+      /\b(block(?: or report)?|unblock|report) (?:this )?(user|account|member|profile|repository|abuse|spam)\b/i.test(words) ||
+      /\b(start [\w -]*trial|signup)\b/i.test(words) || /^\/account\/organizations\/new(?:[/?#]|$)/i.test(url) ||
       /^(archive|cancel|clear|close|end|stop|leave)\s+(account|project|task|subscription|workspace|job|membership|order|plan|session|team)\b/i.test(control.name))
     return 'Potential write or account action'
   if (/\.(pdf|zip|exe|dmg|csv|tar|docx?|xlsx?|mp[34])([?#]|$)/i.test(url)) return 'File link'
 }
 
-export async function observe(page: Page, plan?: FormPlan, signedIn = false) {
+type PageDefaults = { address: string; tabs: string; expanded: Set<string> }
+
+export async function observe(page: Page, plan?: FormPlan, signedIn = false, previous?: PageDefaults) {
   const sample = await page.evaluate(inspect, null) as Sample
-  const { content, controls, omitted, body, images, behind, backdrop, statuses, stateNames, discoveryText, layout, ...labels } = sample
+  const { content, controls, omitted, body, images, outputs, behind, backdrop, statuses, stateNames, discoveryText, layout, ...labels } = sample
+  // Expanded sidebars and disclosures on arrival belong to the page. Keep their
+  // flags in the evidence, but only use newly opened panels as the view title.
+  const address = matchAddress(labels.url)
+  const expanded = controls.filter(c => c.flags?.includes('expanded=true'))
+  const keyOf = (c: Control) => JSON.stringify([c.role, c.name, c.context, c.navigation])
+  const tabs = JSON.stringify(controls.filter(c => c.role === 'tab' && c.flags?.includes('selected=true')).map(keyOf))
+  const defaults = previous?.address === address && (labels.kind === 'Dialog' || previous.tabs === tabs)
+    ? previous : { address, tabs, expanded: new Set(expanded.map(keyOf)) }
+  if (labels.kind !== 'Dialog') {
+    const opened = expanded.filter(c => !defaults.expanded.has(keyOf(c)))
+    const panel = opened.findLast(c => c.inMain) || opened.at(-1)
+    const mainTab = controls.some(c => c.inMain && c.role === 'tab' && c.flags?.includes('selected=true'))
+    if (panel && (panel.inMain || !mainTab)) {
+      labels.kind = 'Panel'
+      labels.focus = panel.name
+    }
+  }
   const foreground = normalize(content)
   const text = backdrop ? foreground + ' ' + normalize(backdrop) : foreground
   const contentHash = digest([foreground, images])
@@ -278,20 +334,22 @@ export async function observe(page: Page, plan?: FormPlan, signedIn = false) {
       }
     }
   }
-  const statusHash = statuses.length ? digest([statuses.map(normalize), stateNames]) : undefined
+  const statusHash = statuses.length || stateNames.length ? digest([statuses.map(normalize), stateNames]) : undefined
   const frame = [normalize(labels.heading), normalize(labels.focus), labels.background, behind, labels.kind]
   const signature = (c: Control, href = c.href) => [c.role, normalize(c.name), c.context, href, c.flags, c.skip, ...c.formCase ? [c.formCase] : []]
   const structureHash = digest([labels.url, ...frame, actions.map(c => signature(c)), omitted])
   const detail = [contentHash, ...(backdrop ? [normalize(backdrop)] : [])]
-  const fingerprint = digest([structureHash, ...detail, ...stateNames])
+  const pageFingerprint = digest([structureHash, ...detail, ...stateNames])
+  const outputHash = outputs.length ? digest(outputs) : undefined
+  const fingerprint = outputHash ? digest([pageFingerprint, outputHash]) : pageFingerprint
   // A different carousel or footer must not block an unrelated, still unique control.
   const stable = actions.map(c => signature(c, c.href && matchAddress(c.href)))
   const contextHash = digest([matchAddress(labels.url), ...frame, statusHash, backdrop && normalize(backdrop),
     stable.filter((_, i) => actions[i].flags?.includes('=true') || actions[i].flags?.includes('current=page'))])
-  const shape = digest([contextHash, stable, omitted, actions.map(c => c.navigation)])
+  const shape = digest([contextHash, stable, omitted, actions.map(c => c.navigation), ...outputHash ? [outputHash] : []])
   const key = digest([shape, normalize(discoveryText), images])
-  return { observation: { ...labels, fingerprint, structureHash, contextHash, statusHash, contentHash, bodyHash },
-    actions, omitted, text, images, shape, key, layout: digest(layout) }
+  return { observation: { ...labels, fingerprint, structureHash, contextHash, statusHash, contentHash, bodyHash, outputHash, textHash: digest(foreground) },
+    actions, omitted, text, images, shape, key, layout: digest(layout), defaults, pageFingerprint }
 }
 
 export class AmbiguousClick extends Error {
@@ -303,15 +361,38 @@ export class AmbiguousClick extends Error {
   }
 }
 
+export class UnavailableStep extends Error {
+  at: Step
+  constructor(reason: string, at: Step) {
+    super(reason)
+    this.at = at
+  }
+}
+
 export function resolveControl(live: Control[], source: Control[], step: Step, exact: boolean) {
   const { index } = step
   const expected = source[index]
   const repeated = source.filter(c => sameControl(c, expected)).length > 1
   const same = (c: Control) => sameControl(c, expected) && (!(repeated || !exact) || c.navigation === expected.navigation)
   const options = live.filter(same)
-  if (!options.length) throw new Error('Could not find “' + expected.name + '” in this view.')
+  // Some navigation links include a changing count in both text and accessible name.
+  if (!exact && !options.length && expected.navigation && expected.role === 'link' && expected.href && !expected.interactiveLink &&
+      /\([\d,.]+\)$/.test(expected.name) && menuLabel(expected.name)) {
+    const counted = (c: Control) => !c.interactiveLink && /\([\d,.]+\)$/.test(c.name) &&
+      menuLabel(c.name) === menuLabel(expected.name) && same({ ...c, name: expected.name })
+    if (source.filter(counted).length === 1) options.push(...live.filter(counted))
+  }
+  // Some section links acquire a count after loading, e.g. Branches → 4 Branches.
+  // Require the exact destination to name the section and reject duplicate matches.
+  if (!exact && !options.length && expected.inMain && expected.role === 'link' && !expected.interactiveLink &&
+      expected.href?.endsWith('/' + expected.name.toLowerCase()) && /^[a-z]+$/i.test(expected.name)) {
+    const counted = (c: Control) => c.inMain && !c.interactiveLink && c.href === expected.href &&
+      c.name.replace(/^\d[\d,]* /, '') === expected.name && same({ ...c, name: expected.name })
+    if (source.filter(counted).length === 1) options.push(...live.filter(counted))
+  }
+  if (!options.length) throw new UnavailableStep('Could not find “' + expected.name + '” in this view.', step)
   if (options.length !== source.filter(same).length)
-    throw new Error('The number of matching “' + expected.name + '” controls changed.')
+    throw new UnavailableStep('The number of matching “' + expected.name + '” controls changed.', step)
   if (!exact && options.length > 1) throw new AmbiguousClick(expected.name, step)
   const match = options[source.slice(0, index).filter(same).length]
   if (match.skip) throw new Error(match.skip)
@@ -324,14 +405,21 @@ export async function click(page: Page, live: Control[], source: Control[], step
   const handle = await page.evaluateHandle(inspect, { index, expected: live[index] })
   try {
     const element = handle.asElement()
-    if (!element) throw new Error('The control changed before it could be clicked.')
+    if (!element) throw new UnavailableStep('The control changed before it could be clicked.', step)
     if (live[index].formCase) {
       const test = plan?.forms.find(f => f.name === live[index].formCase)
       if (!test || !plan) throw new Error('Provide the original form file for this step.')
       await fillForm(element, test, plan.origin)
       if (test.method === 'POST') arm?.(test)
     }
-    await element.click({ timeout: 2500 })
+    const panel = live[index].flags?.includes('expanded=false') ? await element.evaluate(el => {
+      const ids = el.getAttribute('aria-controls')?.trim()
+      if (ids) return ids.split(/\s+/).map(id => '#' + CSS.escape(id)).join(',')
+      if (el.matches('[aria-haspopup=dialog]')) return 'dialog[open],[role=dialog],[role=alertdialog]'
+    }) : undefined
+    // Playwright also waits for navigation as part of an anchor click.
+    await element.click({ timeout: live[index].href ? 12000 : 2500 })
+    return panel
   } finally {
     await handle.dispose()
   }

@@ -8,7 +8,9 @@
 
 [Open the GitHub example](https://faunus.0xvaibhav.com/workspace/). These are saved browser captures of Faunus’s public repository. Select **Clone with GitHub CLI** in the state index or the States view, then choose **View steps**. Use the arrow keys to step from the repository home page to **Code** to the CLI instructions. The captured field shows a command. Faunus never ran that command.
 
-[Compare the two recordings](https://faunus.0xvaibhav.com/workspace/#ef69e01a-19c/compare) from [a2eebd7](https://github.com/vaibhav0806/faunus/commit/a2eebd7) and [82d93a9](https://github.com/vaibhav0806/faunus/commit/82d93a9). Open **guide.md** to see the new web workspace instructions. A change can come from the repository, GitHub’s own interface or a time-dependent label. Compare the screenshots before drawing a conclusion.
+[Open Coverage](https://faunus.0xvaibhav.com/workspace/#ef3404cf-812/details) for the recording of [1121242](https://github.com/vaibhav0806/faunus/commit/1121242). Under **App POST requests**, both file tree requests returned HTTP 200. Faunus blocked the request to save a clone preference. The [CLI screenshot](https://faunus.0xvaibhav.com/workspace/#ef3404cf-812/s9) still shows the selected command.
+
+[Compare the earlier recordings](https://faunus.0xvaibhav.com/workspace/#ef69e01a-19c/compare) from [a2eebd7](https://github.com/vaibhav0806/faunus/commit/a2eebd7) and [82d93a9](https://github.com/vaibhav0806/faunus/commit/82d93a9). Open **guide.md** to see the new web workspace instructions. A change can come from the repository, GitHub’s own interface or a time-dependent label. Compare the screenshots before drawing a conclusion.
 
 Choose **Coverage** to see what the guided scan included. Only selected controls were clicked. A skipped control may still lead to a working page. The [recorded verification demo](https://faunus.0xvaibhav.com/#sample) uses a separate React repository session.
 
@@ -57,7 +59,9 @@ Enter a running test URL such as `http://localhost:3000`. Choose desktop (1280 �
 - **Replay** runs an ordered path in a fresh browser context and captures each step. It can follow up to 20 recorded clicks, including returns to earlier screens. A match compares observed data. Screenshots are for human inspection.
 - **Refresh map** creates a new snapshot using the version you’re inspecting as its baseline. Change the URL if your preview moved. **Not seen** means the new exploration did not reach that state. It may still exist.
 
-New public maps start with **Full scan**. One pass can add up to 200 states, follow paths ten clicks deep and try up to 200 controls per state. **Options** adjusts these limits and the minimum wait after each step (220 ms by default). Pending data requests and busy views get up to two extra seconds. Each pass stops scheduling work after 15 minutes or ten attempts per allowed state, capped at 500 attempts. Older maps keep their settings on refresh. To upgrade one, choose **Refresh map → Options → Full scan**.
+New public maps start with **Full scan**. One pass can add up to 200 states, follow paths ten clicks deep and try up to 200 controls per state. **Options** adjusts these limits and the minimum wait after each step (220 ms by default). Faunus waits up to two extra seconds for busy views, opening dialogs and background data. A pending request for the destination or an allowed app POST can extend that wait by up to ten more seconds.
+
+Each pass stops scheduling work after 15 minutes or ten attempts per allowed state, capped at 500 attempts. Older maps keep their settings on refresh. To upgrade one, choose **Refresh map → Options → Full scan**.
 
 ### Choose who controls the clicks
 
@@ -73,6 +77,20 @@ For your own app, enter a stable authenticated **start URL** and click **Open si
 
 Faunus closes the login window and uses the app’s cookies, local storage, IndexedDB and tab storage in memory for one run. Refresh and replay require a new login. The viewer never asks for your password or writes the browser session to a map. **Captured URLs, labels and screenshots can still contain private data.** Review them before sharing. Some identity providers reject automation browsers. Device-bound sessions, changing accounts, redirects across app origins and apps that need POST or WebSocket access may prevent exploration. Map details counts blocked same-origin POST data requests separately.
 
+### Apps that load data with POST
+
+In **Options → Allowed app POST paths**, enter only endpoints you know are safe to call repeatedly, such as `/api/search`. Separate paths with commas. In the CLI, repeat `--app-post` for each path.
+
+```sh
+npm run faunus -- map http://localhost:3000 --app-post /api/search --app-post /api/list
+```
+
+**A POST can change data.** Your approval covers every request body at that path. Avoid endpoints that mix reads and writes. Faunus only allows direct fetch or XHR requests from the main page to the same origin. It rejects query strings, wildcards and redirects. Native form tests have a separate opt-in below. Resume and replay reuse approved paths. Enter them again on refresh.
+
+Signed-out scans of `https://github.com` automatically allow five recognized POST operations with matching payloads for file trees, branch metadata, commit badges, check statuses and file diffs. The diff operation also checks GitHub’s two specific query parameters. Changing a saved clone preference is outside those reads.
+
+**Coverage → App POST requests** shows request counts, response codes and blocked categories. A successful response alone cannot prove the view rendered correctly. Faunus saves approved paths and these counts. It omits unapproved endpoint names, request bodies and response bodies from this report. Screenshots and page URLs can still contain private data.
+
 ### Optional local suggestions
 
 Mapping, search, replay and comparison work without AI. For suggestions, install [Ollama](https://ollama.com/download), start it locally and run `ollama pull qwen2.5:1.5b`. To choose another installed local chat model, start with `FAUNUS_MODEL=your-model:tag npm run serve`. Set `FAUNUS_MODEL=off` to hide suggestions.
@@ -84,9 +102,17 @@ Faunus contacts the [local Ollama API](https://docs.ollama.com/capabilities/stru
 
 ### Choose how to explore
 
-**Full scan** gives new sections and newly revealed actions priority. It opens distinct eligible destinations even when their URLs look alike. On sibling pages it compares the rendered layout, controls, form fields, link destinations and status messages. If two matching pages give the same result for a button, Faunus can set aside that button on the remaining matches. An extra button, a different field requirement or a conflicting result gives it a reason to investigate. Selecting a grouped control shows the examples behind that decision. No transition is recorded for a click Faunus didn't make.
+**Full scan** alternates between links and interactions such as opening menus and selecting tabs. It favors new sections and newly revealed actions. A file tree already open when a page loads counts as part of that page. When Faunus finds a directory of profiles, it can recognize a shared set of tabs even if each person has different repository counts. Open **Coverage → Pages with shared navigation** to inspect the actual captures. A shared menu alone never proves two pages behave alike.
 
-**Map details** counts distinct paths from captured views and eligible links, and lists the sources of unvisited paths. **Differences within a section** opens pages that differ from the most common layout. Similar leaf pages fold together on the graph. Expand the group to see each capture. Faunus records up to 200 controls per view. Visiting every known path still leaves room for omitted links, unlinked pages, other accounts and hidden behavior behind identical controls.
+If a feed entry disappears, Faunus gives other links priority. When a saved click disappears or becomes ambiguous, it sets aside paths that depend on that step for the rest of the pass. The original capture stays in the map. When a navigation menu opens, a plain link behind it can be grouped with an identical link already followed from that page.
+
+Faunus compares the rendered layout, controls, fields, link targets, status and content before sampling repeated actions. An extra permission, a different price or an overdue notice can justify exploring another branch. When an action produces matching results on two similar pages, Faunus can set aside further copies. If two addresses from one page differ only in filter order, Faunus opens both and can reuse one example for a follow-up action when the rendered pages match. Repeated parameter names stay order-sensitive.
+
+Grouped controls show which examples informed the decision. They have no recorded transition. Use **All controls** to try each copy within your limits. Identical pages can still hide different behavior.
+
+**Coverage → What Faunus explored** shows completed link clicks, other interactions, the longest path and the kinds of views captured. Open **Views discovered through controls** to inspect a specific interaction. A click with no visible change counts once. Stopped, grouped and untried controls are excluded.
+
+**Map details** separately counts distinct paths from captured views and eligible links, and lists the sources of unvisited paths. **Differences within a section** opens pages that differ from the most common layout. Similar leaf pages fold together on the graph. Expand the group to see each capture. Faunus records up to 200 controls per view. Visiting every known path still leaves room for omitted links, unlinked pages, other accounts and hidden behavior behind identical controls.
 
 **Pause** saves a public full scan after the current work finishes. **Resume scan** continues the same map with another pass. Faunus checks the start page and each saved view it retraces before clicking. If one has changed, it keeps the earlier map and asks you to refresh. Faunus also saves periodic checkpoints in case the viewer server stops. To change depth or control limits, or capture a changed site, use **Refresh map**. Guided scans, saved sessions and form files require a new run.
 
@@ -167,11 +193,13 @@ Keep the JSON file for replay. A snapshot stores case names, methods and a diges
 
 ## What it observes
 
-Faunus explores breadth first and isolates sibling paths in fresh browser contexts. It locates each control by its role, label, target and context. It distinguishes copies inside navigation from copies elsewhere. If several copies still match after a page change, it stops that path. A changed account or project ID can prevent a click. A rotating campaign parameter or an unrelated footer may still let a unique control be matched. Each result is compared with the live view just before the click.
+Faunus isolates sibling paths in fresh browser contexts. Different choices can lead to identical review screens and diverge only after **Continue**. Faunus keeps those paths separate while it explores the remaining actions. It locates each control by its role, label, target and context. It distinguishes copies inside navigation from copies elsewhere. If several copies still match after a page change, it stops that path. A changed account or project ID can prevent a click. A rotating campaign parameter or an unrelated footer may still let a unique control be matched. Each result is compared with the live view just before the click.
 
 On mobile, links inside closed drawers or collapsed containers can still have a size in the DOM. Faunus checks for clipping and fixed panels outside the viewport. Controls below the fold or inside scrollable lists remain eligible.
 
-Discovery considers the URL, heading, active controls, visible text, image references, status messages, alerts and dialog background. It can ignore known attribution parameters and variations in simple visitor counters. Replay and comparison retain stricter evidence, so even a successful path can report changed links. A destination that returns HTTP 400 or higher is recorded as a stopped attempt.
+Discovery considers the URL, heading, active controls, visible text, image references, status messages, alerts and dialog background. A link like `#history` can open an interactive tab. Faunus tries those controls and skips ordinary links that only scroll to a section. It can ignore known attribution parameters and variations in simple visitor counters. Replay and comparison retain stricter evidence, so even a successful path can report changed links.
+
+A destination that returns HTTP 400 or higher is recorded as a stopped attempt. A redirect from HTTPS to HTTP also stops that path. If Faunus recognizes a browser verification page, it stops the scan and excludes that page from coverage. Unrecognized prompts can still look like ordinary pages, so inspect the captures.
 
 If you own the frontend, use `data-faunus-state="pending"` on a visible element to identify a meaningful application phase. Change the value as the phase changes. Use `data-faunus-volatile` sparingly on a unique, noninteractive text leaf such as a rotating tip. This excludes the text from discovery while keeping it in the saved observation. Keep important content such as totals and approval status out of volatile elements.
 
@@ -179,8 +207,9 @@ A snapshot contains a graph, action outcomes, hashes and screenshot references. 
 
 ### Boundaries
 
-- The explorer targets same-origin pages and recognizable DOM controls. By default it skips text entry, form submission, file downloads, external links and many likely write actions. It blocks non-GET/HEAD requests except explicitly authorized local POST tests. It also blocks service workers and WebSockets. External assets such as fonts, images and scripts can load.
+- The explorer targets same-origin pages and recognizable DOM controls. By default it skips text entry, form submission, file downloads, external links and many likely write actions. It permits GET and HEAD, the [app POST requests](#apps-that-load-data-with-post) described above and explicitly authorized local form tests. It blocks service workers and WebSockets. External assets such as fonts, images and scripts can load.
 - Apps that depend on POST queries, hidden data, unseeded accounts, cross-origin embeds, canvas interactions, dragging or keyboard-only flows can produce incomplete maps. Navigation guards and label matching are best effort.
+- For visible read-only text and URL inputs outside forms, Faunus compares a combined digest of the first 4,096 characters per output. A changed clone command can surface even when the selected tab stays the same. This check excludes editable inputs, passwords, autofill fields and recognizable credential labels. Older maps lack this signal. Screenshots can still show the displayed text.
 - The inspector considers up to 200 controls, 16,000 characters of visible text and 80 images per view. Pure styling changes and some visual changes can be missed. Viewport screenshots may omit content below the fold.
 - Replay recreates observable browser steps. It cannot restore a database, prove correctness or establish complete journey coverage. The optional source scan only reads route declarations. Pull request verification and MCP or API journeys remain outside this version.
 

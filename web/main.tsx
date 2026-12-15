@@ -141,8 +141,8 @@ function App() {
         const hash = active ? '#' + active.id : ''
         if (location.hash.split('/')[0] !== hash) window.history.pushState(null, '', location.pathname + hash)
       }
-    } catch (e) { onError(e) }
-    finally { setLoading(false) }
+    } catch (e) { if (token === sequence.current) onError(e) }
+    finally { if (token === sequence.current) setLoading(false) }
   }
 
   useEffect(() => {
@@ -156,6 +156,10 @@ function App() {
 
   useEffect(() => {
     const openAddress = () => {
+      setLoading(true)
+      setSnapshot(undefined)
+      setDialog(undefined)
+      setTrace(undefined)
       setJob(undefined)
       void show(location.hash.slice(1))
     }

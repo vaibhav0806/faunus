@@ -1,11 +1,13 @@
 import { chromium, type Browser, type BrowserContext, type Page, type Request, type Response } from 'playwright'
-import { matchAddress, RateLimitError, type RateLimit, type Screen, type Snapshot, type Step } from './model.ts'
-import { click, observe } from './observe.ts'
+import { matchAddress, RateLimitError, sameControl, type Control, type RateLimit, type Screen, type Snapshot, type Step } from './model.ts'
+import { click, observe, UnavailableStep } from './observe.ts'
 import { linkParameterChanges } from './compare.ts'
 import { checkSession, SessionError, type Session } from './session.ts'
 import type { FormCase, FormPlan } from './forms.ts'
 
 export { RateLimitError, retryWindow } from './model.ts'
+
+export class BrowserVerification extends Error {}
 
 // Request routing disables Chromium's normal cache. Share only explicitly public,
 // immutable files within this scan. Documents and app data always go to the site.
@@ -82,9 +84,53 @@ export async function runBrowser<T>(options: BrowserOptions, work: (browser: Bro
   }
 }
 
-async function restrict(context: BrowserContext, origin: string, options: BrowserOptions) {
+// These signed-out GitHub views request data via POST. Match the operation
+// and payload together. A URL or a method override alone isn't enough.
+export async function githubRead(url: URL, type: string, body: Buffer) {
+  if (url.origin !== 'https://github.com' || url.username || url.password || body.length > 256 * 1024) return
+  const path = /^\/[\w.-]+\/[\w.-]+\/(.+)$/.exec(url.pathname)?.[1]
+  const diff = path && /^diffs\/[a-f0-9]{40}\.\.[a-f0-9]{40}$/.test(path)
+  if (diff) {
+    const query = url.searchParams
+    if (query.size !== 2 || !/^[a-f0-9]{40}$/.test(query.get('base_sha') || '') ||
+        !/^(true|false|0|1)$/.test(query.get('whitespace_ignored') || '')) return
+  } else if (url.search) return
+  if ((path === '_file_tree' || path === 'branches/deferred_metadata') && type.split(';')[0] === 'application/json') {
+    const data = JSON.parse(body.toString())
+    if (path === 'branches/deferred_metadata' && Array.isArray(data?.branches) && Object.keys(data).length === 1 &&
+        data.branches.length && data.branches.every((name: unknown) => typeof name === 'string')) return 'GitHub branch metadata'
+    if (path === '_file_tree' && data && Object.keys(data).length === 3 &&
+        ['branch', 'start', 'stop'].every(key => typeof data[key] === 'string')) return 'GitHub file tree'
+  }
+  const badges = url.pathname === '/commits/badges'
+  const checks = path === 'commits/checks-statuses-rollups'
+  if ((!badges && !checks && !diff) || !type.startsWith('multipart/form-data;')) return
+  const fields = await new globalThis.Response(new Uint8Array(body), { headers: { 'content-type': type } }).formData()
+  if (fields.getAll('_method').length !== 1 || String(fields.get('_method')).toUpperCase() !== 'GET') return
+  const allowed = badges ? ['id', 'badge_size', 'dropdown_direction', 'pull_request_id', 'pull_request_repository_id']
+    : checks ? ['oid', 'dropdown_direction', 'disable_live_updates'] : ['path']
+  let hasTarget = false
+  for (const [key, value] of fields) {
+    if (typeof value !== 'string') return
+    if (key === '_method') continue
+    const name = /^items\[item-\d+\]\[(\w+)\]$/.exec(key)?.[1]
+    if (!name || !allowed.includes(name)) return
+    if (name === allowed[0] && value) hasTarget = true
+  }
+  if (hasTarget) return badges ? 'GitHub commit badges' : checks ? 'GitHub check statuses' : 'GitHub file diffs'
+}
+
+async function restrict(context: BrowserContext, origin: string, options: BrowserOptions, appPostPaths?: string[]) {
   let post: FormCase | undefined
   let postError: string | undefined
+  function recordPost(operation: string, status: number | 'blocked') {
+    if (!options.traffic) return
+    if (status === 'blocked') options.traffic.blockedPosts = (options.traffic.blockedPosts || 0) + 1
+    const rows = options.traffic.appPosts ??= []
+    const row = rows.find(row => row.operation === operation && row.status === status)
+    if (row) row.count++
+    else rows.push({ operation, status, count: 1 })
+  }
   await context.route('**/*', async route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -111,11 +157,32 @@ async function restrict(context: BrowserContext, origin: string, options: Browse
       options.onBlocked?.()
       return route.abort('blockedbyclient').catch(() => {})
     }
+    const appPost = !external && request.method() === 'POST' && ['fetch', 'xhr'].includes(request.resourceType())
+    if (appPost && !viewer && origin !== options.viewerOrigin && !request.isNavigationRequest() &&
+        !request.frame().parentFrame() && URL.parse(request.frame().url())?.origin === origin &&
+        !Object.keys(request.headers()).some(name => /^x-(http-)?method(-override)?$/i.test(name))) {
+      const operation = !url.search && appPostPaths?.includes(url.pathname) ? url.pathname :
+        !options.storageState && origin === 'https://github.com' &&
+        await githubRead(url, request.headers()['content-type'] || '', request.postDataBuffer() || Buffer.alloc(0)).catch(() => undefined)
+      if (operation) {
+        if (options.traffic) options.traffic.requests++
+        // Never let a redirect resend a POST to a second endpoint.
+        const response = await route.fetch({ maxRedirects: 0, timeout: 12000 }).catch(() => undefined)
+        const status = response?.status() ?? 0
+        recordPost(operation, status)
+        if (response && (status < 300 || status >= 400)) return route.fulfill({ response })
+        return route.abort('failed').catch(() => {})
+      }
+    }
     if (viewer || !['GET', 'HEAD'].includes(request.method()) ||
         (external && options.storageState && url.hostname === new URL(origin).hostname) ||
         (external && !['image', 'font', 'stylesheet', 'script', 'media'].includes(request.resourceType()))) {
-      if (!external && request.method() === 'POST' && options.traffic && ['fetch', 'xhr'].includes(request.resourceType()))
-        options.traffic.blockedPosts = (options.traffic.blockedPosts || 0) + 1
+      if (appPost) {
+        // Unknown paths, query values and payloads can contain private data.
+        const reason = origin === 'https://github.com' && url.pathname === '/users/set_protocol' ? 'GitHub clone preference'
+          : url.search ? 'Path with query parameters' : 'Unapproved app request'
+        recordPost(reason, 'blocked')
+      }
       options.onBlocked?.()
       return route.abort('blockedbyclient')
     }
@@ -167,13 +234,19 @@ export type Visit = {
   sameView: boolean
 }
 
-type PriorView = Pick<Visit['live'], 'key' | 'observation'> & { destination?: string }
+type PriorView = Pick<Visit['live'], 'key' | 'observation' | 'defaults'> & { destination?: string; panel?: string }
 
 async function readView(page: Page, origin: string, waitMs: number, inFlight: Set<Request>, options: BrowserOptions,
-  before: PriorView | undefined, takeImage: (key: string) => boolean) {
+  before: PriorView | undefined, takeImage: (key: string) => boolean, expected?: { screen: Screen; action: Control }) {
   const until = Date.now() + waitMs + 2000
   const marker = before ? undefined : options.startText?.toLowerCase()
+  // Wait longer for the linked view and approved app POSTs than for background traffic.
+  const loading = () => Date.now() < until ? inFlight.size > 0 : [...inFlight].some(request => {
+    const url = new URL(request.url())
+    return url.origin === origin && (url.pathname === before?.destination || request.method() === 'POST')
+  })
   let routeDeadline: number | undefined
+  let controlDeadline: number | undefined
   let delay = waitMs
   let captures = 0
   for (;;) {
@@ -181,25 +254,32 @@ async function readView(page: Page, origin: string, waitMs: number, inFlight: Se
       await page.waitForLoadState('domcontentloaded')
       await page.waitForTimeout(delay)
       delay = 80
-      while (Date.now() < until && (inFlight.size || await page.evaluate(expected =>
-        !document.body || !!document.querySelector('main[aria-busy=true],[role=main][aria-busy=true]') ||
-        /^(loading|loading[. …]+|please wait[. …]*)$/i.test(document.body.innerText.trim()) ||
-        !!expected && !document.body.innerText.replace(/\s+/g, ' ').toLowerCase().includes(expected), marker))) {
+      let waited = false
+      while (loading() || Date.now() < until && await page.evaluate(({ marker, panel }) => {
+        // aria-expanded can flip before the controlled panel is mounted.
+        if (panel && !Array.from(document.querySelectorAll(panel)).some(el =>
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.matches('[aria-busy=true]'))) return true
+        return !document.body || !!document.querySelector('main[aria-busy=true],[role=main][aria-busy=true]') ||
+          /^(loading|loading[. …]+|please wait[. …]*)$/i.test(document.body.innerText.trim()) ||
+          !!marker && !document.body.innerText.replace(/\s+/g, ' ').toLowerCase().includes(marker)
+      }, { marker, panel: before?.panel })) {
+        if (Date.now() >= until + 10000) throw new Error('The page was still loading data when observation ended.')
+        waited = true
         await page.waitForTimeout(80)
       }
-      // A router may fetch the linked page with its own query parameters. Ignore unrelated background traffic here.
-      if (before?.destination) {
-        while ([...inFlight].some(request => {
-          const url = new URL(request.url())
-          return url.origin === origin && url.pathname === before.destination
-        })) {
-          if (Date.now() >= until + 4000) throw new Error('The linked page was still loading when observation ended.')
-          await page.waitForTimeout(80)
-        }
+      // A slow route can start its data requests just after it mounts.
+      if (waited) {
+        delay = Math.min(waitMs, 220)
+        continue
       }
       if (options.storageState) await checkSession(page, origin, marker, !!options.traffic?.blockedPosts)
-      else if (new URL(page.url()).origin !== origin) throw new Error('Navigation left the starting origin.')
-      const live = await observe(page, options.forms, !!options.storageState)
+      else {
+        const current = new URL(page.url())
+        if (current.protocol === 'http:' && origin.startsWith('https:'))
+          throw new Error('Navigation switched from HTTPS to HTTP.')
+        if (current.origin !== origin) throw new Error('Navigation left the starting origin.')
+      }
+      const live = await observe(page, options.forms, !!options.storageState, before?.defaults)
       const sameView = live.key === before?.key
       if (sameView && before.destination && Date.now() < until) continue
       // A client-side router may update history before replacing the previous view.
@@ -209,10 +289,18 @@ async function readView(page: Page, origin: string, waitMs: number, inFlight: Se
         routeDeadline ??= Date.now() + 650
         if (Date.now() < routeDeadline) continue
       }
+      // Hydration can restore a tab or add a button after the URL and text arrive.
+      if (expected && !expected.action.formCase && matchAddress(expected.screen.url) === matchAddress(live.observation.url) &&
+          (expected.screen.contextHash !== live.observation.contextHash ||
+          !expected.action.href && !live.actions.some(a => !a.skip && sameControl(a, expected.action)))) {
+        controlDeadline ??= Math.min(until, Date.now() + 800)
+        if (Date.now() < controlDeadline) continue
+      }
+      if (loading()) continue
       if (!takeImage(live.key)) return { live, sameView }
       const image = await capture(page)
-      const after = await observe(page, options.forms, !!options.storageState)
-      if (live.shape === after.shape && live.observation.url === after.observation.url) return { live, sameView, image }
+      const after = await observe(page, options.forms, !!options.storageState, before?.defaults)
+      if (!loading() && live.shape === after.shape && live.observation.url === after.observation.url) return { live, sameView, image }
       // Even if loading used the entire wait, allow a fresh capture of the settled page, never a second click.
       if (++captures >= 3) throw new Error('The view changed while taking its screenshot. Increase the settle time.')
     } catch (error) {
@@ -237,7 +325,7 @@ export async function walk(
   let expired: SessionError | undefined
   try {
     const origin = new URL(map.url).origin
-    const forms = await restrict(context, origin, options)
+    const forms = await restrict(context, origin, options, map.scope.appPostPaths)
     const page = await context.newPage()
     let opening = true
     let documentStatus = 0
@@ -287,10 +375,19 @@ export async function walk(
     for (let step = 0; ; step++) {
       options.signal?.throwIfAborted()
       const visiting = everyStep || step >= path.length
+      const saved = path[step]
+      const screen = saved && map.states.find(s => s.id === saved.from)
+      const expected = screen && { screen, action: screen.actions[saved.index] }
       const view = await readView(page, origin, map.scope.waitMs, inFlight, options, beforeAction,
-        key => everyStep || visiting && beforeAction?.key !== key && !!options.needsImage?.(key)).finally(forms.check)
+        key => everyStep || visiting && beforeAction?.key !== key && !!options.needsImage?.(key), expected).finally(forms.check)
       const { live } = view
       if (documentStatus >= 400) throw new Error('The destination page returned HTTP ' + documentStatus + '.')
+      // A verification interstitial can return HTTP 200. Never treat a short
+      // heading or an empty app view alone as evidence of a challenge.
+      const { title, heading } = live.observation
+      if (/^client challenge$/i.test(title) && !heading && !live.text && !live.actions.length ||
+          /^just a moment[. …]*$/i.test(title) && /verify (you are|you're) human|checking your browser/i.test(live.text))
+        throw new BrowserVerification('The site requested browser verification. Faunus stopped without recording the verification page.')
       const next = visiting ? await onVisit({ ...view, step }) : undefined
       const target = path[step] || next
       if (!target) break
@@ -305,27 +402,29 @@ export async function walk(
         const detail = params ? 'URL parameters · ' + params + '.' :
           source.url !== live.observation.url ? 'A different URL opened.' :
           source.heading !== live.observation.heading ? 'The page heading changed.' :
+          source.statusHash !== live.observation.statusHash ? 'The status or alert changed.' :
           source.actions.length !== live.actions.length ? 'Control count changed from ' + source.actions.length + ' to ' + live.actions.length + '.' :
-          source.statusHash !== live.observation.statusHash ? 'The status or alert changed.' : 'The active view or controls changed.'
-        throw new Error('The starting view changed while exploring this path. ' + detail)
+          'The active view or controls changed.'
+        throw new UnavailableStep('The starting view changed while exploring this path. ' + detail, target)
       }
       if (!exact) {
         if (matchAddress(source.url) !== matchAddress(live.observation.url) || source.kind !== live.observation.kind ||
             source.background !== live.observation.background || source.focus !== live.observation.focus)
-          throw new Error('The path reached a different view. Refresh the map to explore it.')
+          throw new UnavailableStep('The path reached a different view. Refresh the map to explore it.', target)
       }
       const href = source.actions[target.index].href
       const destination = href && href.split('#')[0] !== live.observation.url.slice(origin.length).split('#')[0]
         ? new URL(href, origin).pathname : undefined
-      beforeAction = { key: live.key, observation: live.observation, destination }
-      await click(page, live.actions, source.actions, target, exact, options.forms, forms.arm).catch(error => {
+      beforeAction = { key: live.key, observation: live.observation, defaults: live.defaults, destination }
+      beforeAction.panel = await click(page, live.actions, source.actions, target, exact, options.forms, forms.arm).catch(error => {
         forms.check()
         throw error
       })
       if (!everyStep && source.structureHash !== live.observation.structureHash)
         source.adjusted = (source.adjusted || 0) + 1
-      // A click can leave the pointer over a different row after a re-render.
-      if (!mobile) await page.mouse.move(-1, -1)
+      // Moving away from an expanded menu can close it. Clear incidental
+      // hover effects only when we weren't opening a disclosure.
+      if (!mobile && !source.actions[target.index].flags?.includes('expanded=false')) await page.mouse.move(-1, -1)
     }
   } finally {
     await context.close()
@@ -343,6 +442,7 @@ export function readableError(error: unknown) {
   if (/Execution context was destroyed/.test(message)) return 'The page navigated during inspection and did not settle in time.'
   if (message.includes('intercepts pointer events')) return 'Another element covered the control and intercepted the click.'
   if (message.includes('outside of the viewport')) return 'The browser could not scroll the control into view.'
+  if (message.includes('Element is not attached to the DOM')) return 'The page replaced the control before the click finished.'
   if (message.includes('element is not stable')) return 'The control was still moving when Faunus tried to click.'
   if (message.includes('element is not visible')) return 'The control stopped being visible before the click.'
   if (/Timeout .* exceeded/.test(message)) return message.includes('click')

@@ -20,6 +20,8 @@ export function readArchive(value: unknown): Archive {
     if (!['desktop', 'mobile'].includes(scope.viewport) ||
         ![scope.maxStates, scope.maxActions, scope.maxDepth, scope.waitMs, scope.pathIntervalSeconds ?? 0].every(count)) throw invalid
     if (traffic && ![traffic.starts, traffic.requests, traffic.reused, traffic.blockedPosts ?? 0, traffic.continued ?? 0].every(count)) throw invalid
+    if (traffic?.appPosts && !traffic.appPosts.every(row => text(row.operation) && (row.status === 'blocked' || count(row.status)) && count(row.count))) throw invalid
+    if (scope.appPostPaths && !scope.appPostPaths.every(text)) throw invalid
     if (rateLimit && (!text(rateLimit.source) || !count(rateLimit.retryAt))) throw invalid
     if (source && !source.routes.every(r => text(r.path) && text(r.file))) throw invalid
     if (formPlan && !formPlan.cases.every(c => text(c.name) && ['GET', 'POST'].includes(c.method))) throw invalid
@@ -45,7 +47,7 @@ export function readArchive(value: unknown): Archive {
         if (![action.name, action.role, action.flags ?? '', action.skip ?? '', action.context ?? '', action.formCase ?? ''].every(text) ||
             action.href !== undefined && (!text(action.href) || !URL.parse(action.href, state.url)) ||
             !kinds.includes(result.kind) || (result.kind === 'state' ? !states.has(result.to) : !text(result.reason))) throw invalid
-        if (result.kind === 'ambiguous' && (!text(result.control) || result.at && !validStep(result.at))) throw invalid
+        if (result.kind === 'ambiguous' && !text(result.control) || 'at' in result && result.at && !validStep(result.at)) throw invalid
         if (result.kind === 'grouped' && result.examples && !result.examples.every(validStep)) throw invalid
       }
     }

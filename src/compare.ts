@@ -73,7 +73,9 @@ export function compareViews(before: Snapshot, after: Snapshot) {
     const group = (states: Set<Screen>, map: Snapshot) => {
       const groups = new Map<string, Screen[]>()
       for (const state of states) {
-        const k = JSON.stringify(key(state, map))
+        const value = key(state, map)
+        if (value === undefined) continue
+        const k = JSON.stringify(value)
         groups.set(k, [...(groups.get(k) ?? []), state])
       }
       return groups
@@ -94,6 +96,16 @@ export function compareViews(before: Snapshot, after: Snapshot) {
   match((s, map) => [route(s.url, map), s.kind, s.heading, s.focus, s.background, s.contentHash])
   match((s, map) => [route(s.url, map), s.kind, s.heading, s.focus, s.background])
   match((s, map) => [route(s.url, map), s.kind, path(s, map)])
+  // Like replay, use the occurrence of a repeated control only on an unchanged source.
+  match((s, map) => [route(s.url, map), s.kind, s.path.map(({ from, index }) =>
+    [map.states.find(source => source.id === from)!.fingerprint, index])])
+  // Before textHash was recorded, an already-open sidebar made the whole page a panel.
+  match((s, map) => {
+    if (s.kind !== (s.textHash ? 'Page' : 'Panel')) return
+    const expanded = s.actions.filter(c => c.flags?.includes('expanded=true'))
+    if (!expanded.length || s.kind === 'Panel' && !expanded.some(c => c.name === s.focus)) return
+    return [route(s.url, map, true), s.heading, path(s, map), expanded.map(c => [c.role, c.name, c.flags, c.href])]
+  })
 
   const changed: Change[] = []
   const unchanged: { before: Screen; after: Screen }[] = []
@@ -104,8 +116,10 @@ export function compareViews(before: Snapshot, after: Snapshot) {
       ? old.bodyHash !== fresh.bodyHash : old.contentHash !== fresh.contentHash
     if (old.statusHash && fresh.statusHash && old.statusHash !== fresh.statusHash)
       reasons.push('Status or alert changed')
-    else if (contentChanged || old.heading !== fresh.heading || old.focus !== fresh.focus || old.background !== fresh.background)
+    else if (contentChanged || old.heading !== fresh.heading || old.kind === fresh.kind && old.focus !== fresh.focus || old.background !== fresh.background)
       reasons.push('Visible content changed')
+    if (old.outputHash && fresh.outputHash && old.outputHash !== fresh.outputHash)
+      reasons.push('Read-only output changed')
     reasons.push(...describeControls(old.actions.filter(a => !a.navigation), fresh.actions.filter(a => !a.navigation), false))
     if (JSON.stringify(path(old, before)) !== JSON.stringify(path(fresh, after))) reasons.push('Discovery path changed')
     for (const a of old.actions) {

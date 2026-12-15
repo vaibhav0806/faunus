@@ -191,6 +191,10 @@ dialog:has(.info) { width: min(660px,calc(100vw - 30px)) }
 .info .skip-list > summary { padding: 8px 0; font-size: 15px; font-weight: 600 }
 .info dl { padding: 12px 0; margin: 14px 0; border-block: 1px solid var(--border) }
 .info dl > div { padding: 4px 0 }
+.info .journey-totals { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 8px 0; padding: 6px 0 }
+.info .journey-totals div { display: grid; gap: 4px; flex: 1 1 auto }
+.journey-totals dt { color: var(--muted); font-size: 12px }
+.journey-totals dd { font-size: 19px; font-variant-numeric: tabular-nums; letter-spacing: -.02em }
 .info dd { font-weight: 580 }
 .info .status-line { color: var(--muted); margin-top: 8px; font-size: 13px }
 .info .secondary, .info .warning { margin-top: 16px }

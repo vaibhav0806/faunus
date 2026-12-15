@@ -50,7 +50,8 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
   const signed = access === 'signed-in'
   const [device, setDevice] = useState<Scope['viewport']>(previous?.scope.viewport ?? 'desktop')
   const [expanded, setExpanded] = useState(() => !!previous && (!!previous.rateLimit || !!previous.formPlan ||
-    !!previous.source || countMap(previous).limited > 0 || countMap(previous).grouped > 0))
+    !!previous.source || !!previous.traffic?.blockedPosts || !!previous.scope.appPostPaths?.length ||
+    countMap(previous).limited > 0 || countMap(previous).grouped > 0))
   const [invalid, setInvalid] = useState('')
   const [spacing, setSpacing] = useState<string>()
   const [now, setNow] = useState(Date.now)
@@ -85,6 +86,7 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
       return
     }
     const fields = new FormData(e.currentTarget)
+    const appPostPaths = String(fields.get('appPostPaths') || '').split(/[,\s]+/).filter(Boolean)
     let forms: unknown
     try {
       forms = await readForms(fields)
@@ -96,6 +98,7 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
     }
     start({ url: link.href, name: name.trim(), access, forms, useSource: fields.has('useSource'), scope: {
       exploration: mode,
+      ...appPostPaths.length && { appPostPaths },
       viewport: device, maxStates: Number(fields.get('maxStates')), maxDepth: Number(fields.get('maxDepth')),
       maxActions: Number(fields.get('maxActions')), waitMs: Number(fields.get('waitMs')), pathIntervalSeconds: Number(interval),
     } }, previous?.id)
@@ -153,7 +156,7 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
           </div>
         </div>
         <p className="fineprint">{mode === 'full'
-          ? 'Visit distinct paths and investigate new controls. Sample repeated actions on similar pages. Each run can take up to 15 minutes.'
+          ? 'Explore buttons, tabs and links. Sample repeated actions on similar pages. Each run can take up to 15 minutes.'
           : mode === 'focused' ? 'Prioritize new destinations, sample long option lists and set aside repeated navigation.'
           : 'Try eligible controls in page order, including repeated links and options. Scan limits still apply.'}</p>
       </div>
@@ -171,12 +174,21 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
       {source && <label className="full source-switch"><input type="checkbox" name="useSource" defaultChecked={!!previous?.source}/>
         Read routes from the folder selected at startup</label>}
       {previous?.source && <p className="fineprint full">Without a fresh source scan, this refresh uses the previous list of routes.</p>}
+      {link && link.origin !== location.origin && <div className="form-file full" key={link.origin + access}>
+        <label className="field">Allowed app POST paths · Optional
+          <input name="appPostPaths" type="text" autoComplete="off" spellCheck="false" placeholder="/api/search, /api/list" aria-describedby="app-post-help"/>
+        </label>
+        <p className="fineprint" id="app-post-help">Only enter exact paths you trust for data reads on {link.host}. Requests can change data and repeat on scan, resume and replay. Omit query strings.</p>
+        {previous?.scope.appPostPaths?.length && link.origin === new URL(previous.url).origin ?
+          <p className="fineprint">To allow the same paths again, re-enter {previous.scope.appPostPaths.join(', ')}.</p> : null}
+        {!signed && link.origin === 'https://github.com' && <p className="fineprint">Signed-out GitHub scans already allow file trees, branch metadata, commit badges, check statuses and file diffs.</p>}
+      </div>}
       {link && isLoopback(link) && !sample(link.href) && <FormFile key={link.origin} required={!!previous?.formPlan} url={link}/>}
     </div>
     {cooling && <p className="warning fineprint" role="status">HTTP 429 · Wait until {new Date(retryAt).toLocaleString()} before trying this site again.</p>}
     {error && !invalid && <p className="error-text" role="alert">{error}</p>}
     {!expanded && mode === 'full' && <p className="fineprint scan-summary">
-      Full scan explores new paths first and samples repeated actions. <button type="button" onClick={() => setExpanded(true)}>Change limits</button>
+      Full scan explores links and controls, sampling repeated actions. <button type="button" onClick={() => setExpanded(true)}>Change limits</button>
     </p>}
     {compact && submitButton}
     <p className="fineprint caution"><ShieldCheck/>{signed ? 'For this run only. Screenshots, labels and URLs are saved locally.' : 'Use a test app you control. Clicks can change data.'}</p>
@@ -287,7 +299,7 @@ export function Guide({ close }: { close: () => void }) {
   if (hosted) return <Modal title="Review a recorded run" close={close}>
     <div className="guide">
       <section><MapIcon/><div><h3>Follow the recorded clicks</h3><p>Select a state to see its path. Choose View steps to read the screenshots at full size. The GitHub example is a guided scan of Faunus’s public repository.</p></div></section>
-      <section><ScanLine/><div><h3>Check coverage</h3><p>See which actions were tried and which were skipped or stopped. An unvisited path may still exist.</p></div></section>
+      <section><ScanLine/><div><h3>Check coverage</h3><p>Open Coverage to inspect the buttons and links Faunus followed. App POST requests shows which data requests succeeded and which ones Faunus blocked.</p></div></section>
       <section><History/><div><h3>Compare runs</h3><p>Choose Open file and select two map files from the same project. Open the newer one and choose Compare.</p></div></section>
       <section><Share2/><div><h3>Keep your files local</h3><p>Files open in this tab only. Use Scan locally to start a new scan or replay a journey in a live browser.</p></div></section>
       <a className="text-button" href="/">Back to the Faunus website<ArrowUpRight/></a>
@@ -304,7 +316,7 @@ export function Guide({ close }: { close: () => void }) {
       <section><RefreshCw/><div><h3>Compare versions</h3><p>Refresh map saves a new version. In Compare, pick an earlier version and click a blue outline to zoom in on a visual difference. “Not seen” means the scan didn’t reach that view. It may still exist.</p></div></section>
       <section><Share2/><div><h3>Share a review</h3><p>Choose Share path or Share comparison. Add a note and copy the text or download a file with screenshots. It opens offline. Check for private information before sharing.</p></div></section>
       <section><SlidersHorizontal/><div><h3>Test local forms and routes</h3><p>For a localhost app, add a JSON file in Options to test a named GET form. Start the viewer with <code>npm run serve -- --source ./app</code> to compare visited paths with source routes. Point it at the project root.</p></div></section>
-      <p className="fineprint">Use disposable test data. The viewer blocks writes and unconfigured submissions, but a link or script can still change data. URLs, labels and screenshots are stored locally.</p>
+      <p className="fineprint">Use disposable test data. The viewer blocks unconfigured submissions. Clicks, scripts and allowed app POSTs can change data. URLs, labels and screenshots are stored locally.</p>
     </div>
   </Modal>
 }

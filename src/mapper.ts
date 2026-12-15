@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { AmbiguousClick } from './observe.ts'
+import { AmbiguousClick, sampleHash, UnavailableStep } from './observe.ts'
 import { formSummary, parseForms } from './forms.ts'
-import { AssetCache, RateLimitError, readableError, runBrowser, walk, type BrowserOptions, type Visit } from './browser.ts'
+import { AssetCache, BrowserVerification, RateLimitError, readableError, runBrowser, walk, type BrowserOptions, type Visit } from './browser.ts'
 import { linkParameterChanges } from './compare.ts'
 import { checkStartAddress, SessionError } from './session.ts'
 import { fullPlan } from './exploration.ts'
-import { actionName, bestRoute, controlLabel, defaults, fullDefaults, fullLimits, limits, matchAddress, minimumInterval, pathLabels, routeCoverage, stepsOf, suggestedInterval, titleOf, type Control, type MapInput, type Screen, type Snapshot, type Scope, type Step, type Replay } from './model.ts'
+import { actionName, bestRoute, controlLabel, defaults, fullDefaults, fullLimits, limits, matchAddress, minimumInterval, pathLabels, routeCoverage, sameControl, stepsOf, suggestedInterval, titleOf, type Control, type MapInput, type Screen, type Snapshot, type Scope, type Step, type Replay } from './model.ts'
 
 export function parseUrl(raw: string) {
   let url: URL
@@ -35,6 +35,13 @@ export function parseScope(input: Partial<Scope> = {}) {
   if (input.exploration !== undefined && !['full', 'focused', 'all'].includes(input.exploration))
     throw new Error('Choose full, focused or all for exploration.')
   scope.exploration = input.exploration ?? defaults.exploration
+  if (input.appPostPaths !== undefined) {
+    const paths = input.appPostPaths
+    if (!Array.isArray(paths) || paths.length > 20 || paths.some(path => typeof path !== 'string' || path.length > 256 ||
+        !/^\/[\w.-]+(?:\/[\w.-]+)*\/?$/.test(path) || path.split('/').some(part => part === '.' || part === '..')))
+      throw new Error('Use up to 20 exact POST paths such as /api/search. Omit hosts, wildcards, and query strings.')
+    if (paths.length) scope.appPostPaths = [...new Set(paths)]
+  }
   return scope
 }
 
@@ -146,19 +153,42 @@ function plan(map: Snapshot, state: Screen, navigation: Set<string>, usedPosts: 
 
 function distinguish(map: Snapshot, group: Screen[], title: string) {
   const labels = new Set<string>()
+  // When the last click is the same, label identical views by the earlier decision.
+  const fork = group.every(state => state.fingerprint === group[0].fingerprint)
+    ? group[0].path.findIndex((step, i) => group.some(state => state.path[i]?.index !== step.index)) : -1
   const selected = group.map(state => state.actions.filter(a => a.flags?.match(/(pressed|checked|selected)=true/) && a.name !== state.focus)
     .map(a => a.name).join(', '))
   const varies = new Set(selected).size > 1
   for (const [i, state] of group.entries()) {
     const parent = state.kind === 'Dialog' && map.states.find(s => s.id === state.path.at(-1)?.from)
     const context = state.background || (varies && selected[i]) || (parent && titleOf(parent))
-    const via = stepsOf(map, state).at(-1)
+    const via = stepsOf(map, state).at(fork)
     let label = [title, context].filter(Boolean).join(' · ')
     if (via && via.name !== label && (!context || labels.has(label))) label += ' · ' + actionName(via)
     if (labels.has(label)) label += ' · ' + state.id.toUpperCase()
     state.label = label
     labels.add(label)
   }
+}
+
+// Two choices may lead through the same visible steps before their outcomes diverge.
+// Keep that history while there is still an action to try. Navigation and toggles
+// that remain on screen can converge, as can returns to a state on the current path.
+function separateJourney(map: Snapshot, state: Screen, path: Step[]) {
+  const fork = state.path.findIndex((step, i) => path[i] && step.index !== path[i].index)
+  if (fork < 0 || !state.actions.some(a => !a.skip && !a.navigation)) return false
+  const source = map.states.find(s => s.id === state.path[fork].from)!
+  const a = source.actions[state.path[fork].index]
+  const b = source.actions[path[fork].index]
+  if (a.navigation || b.navigation || a.role === 'tab' || b.role === 'tab') return false
+  if (a.href && b.href && !a.interactiveLink && !b.interactiveLink) {
+    // A direct link and a detour through another article can reach the same page.
+    const direct = (href: string) => new URL(matchAddress(href), source.url).href === matchAddress(state.url)
+    if (a.href === b.href || direct(a.href) || direct(b.href)) return false
+  }
+  const retained = (choice: Control) => state.actions.some(c =>
+    c.role === choice.role && c.name === choice.name && c.href === choice.href && c.context === choice.context)
+  return !(retained(a) && retained(b))
 }
 
 export async function discover(map: Snapshot, options: MappingOptions) {
@@ -183,13 +213,32 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   const maxStates = map.states.length + map.scope.maxStates
   const traffic: NonNullable<Snapshot['traffic']> = map.traffic ??= { starts: 0, requests: 0, reused: 0 }
   let nextStart = 0
-  const seen = new Map<string, Screen>()
+  const seen = new Map<string, Screen[]>()
+  function remember(key: string, state: Screen) {
+    const matches = seen.get(key) || []
+    matches.push(state)
+    seen.set(key, matches)
+  }
+  function knownView(key: string, path: Step[]) {
+    const matches = seen.get(key)
+    if (!matches) return
+    return matches.find(state => path.some(step => step.from === state.id)) ??
+      matches.find(state => !separateJourney(map, state, path))
+  }
   const names = new Map<string, Screen[]>()
+  function rememberTitle(state: Screen) {
+    const title = titleOf(state)
+    const group = names.get(title) || []
+    group.push(state)
+    names.set(title, group)
+    if (group.length > 1) distinguish(map, group, title)
+  }
   const queue: Step[] = []
   const pending: Screen[] = []
   const navigation = new Set<string>()
   const usedPosts = new Set<string>()
-  const select = full && fullPlan(map)
+  const unstable = new Set<Screen['actions'][number]>()
+  const select = full && fullPlan(map, unstable)
   if (resuming) {
     if (map.rateLimit) map.scope.pathIntervalSeconds = suggestedInterval(new URL(map.url), map)
     delete map.stopReason
@@ -197,9 +246,10 @@ export async function discover(map: Snapshot, options: MappingOptions) {
     delete map.rateLimit
     map.resumedAt = new Date().toISOString()
     for (const state of map.states) {
-      seen.set(state.scanKey!, state)
+      remember(state.scanKey!, state)
+      rememberTitle(state)
       for (const action of state.actions) {
-        if (action.outcome.kind === 'limited') action.outcome.reason = 'Pending exploration'
+        if (action.outcome.kind === 'limited') action.outcome = { kind: 'limited', reason: 'Pending exploration' }
       }
     }
   }
@@ -208,7 +258,6 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   const samples = new Map<Screen, { words: string[]; shape: string; images: string; variable: Set<number> }>()
   const browserOptions: BrowserOptions = {
     ...options, traffic, onBlocked: () => { map.requestsBlocked++ },
-    needsImage: key => !seen.has(key),
     assets: pathIntervalSeconds && !options.storageState ? new AssetCache() : undefined,
     onStart() {
       traffic.starts++
@@ -221,6 +270,15 @@ export async function discover(map: Snapshot, options: MappingOptions) {
     onRevisit(source: Screen, live: Visit['live']) {
       const sample = samples.get(source)
       if (resuming && !sample) checkSavedView(source, live)
+      if (full) {
+        const changed = source.contextHash !== live.observation.contextHash
+        const links = new Set(live.actions.map(a => a.href && matchAddress(a.href)))
+        for (const action of source.actions) {
+          if (action.outcome.kind !== 'limited') continue
+          if (changed || action.href && !action.interactiveLink && !links.has(matchAddress(action.href))) unstable.add(action)
+          else unstable.delete(action)
+        }
+      }
       if (!sample || live.shape !== sample.shape || source.contentHash === live.observation.contentHash) return
       source.variable = true
       const words = live.text.split(' ')
@@ -235,44 +293,37 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   }
   async function addState({ live, image }: Candidate, path: Step[]) {
     const { observation, actions, omitted } = live
-    const known = seen.get(live.key)
+    const known = knownView(live.key, path)
     if (known) return known
     for (const [screen, sample] of samples) {
       if (!sample.variable.size || live.shape !== sample.shape ||
           sample.images !== JSON.stringify(live.images)) continue
       const words = live.text.split(' ')
-      if (words.length === sample.words.length && words.every((w, i) => w === sample.words[i] || sample.variable.has(i) && /^\d+$/.test(w))) {
-        seen.set(live.key, screen)
+      if (words.length === sample.words.length && words.every((w, i) => w === sample.words[i] || sample.variable.has(i) && /^\d+$/.test(w)) &&
+          !separateJourney(map, screen, path)) {
+        remember(live.key, screen)
         return screen
       }
     }
     if (map.states.length >= maxStates || !image) return
     const id = 's' + (map.states.length + 1)
+    const from = path.at(-1)?.from
+    const parent = from ? map.states.find(s => s.id === from) : undefined
     const state: Screen = {
       ...observation, id, path, omitted,
-      ...full && { scanKey: live.key, layout: live.layout },
+      ...full && { scanKey: live.key, layout: live.layout, sampleHash: sampleHash(live, parent) },
       actions: actions.map(control => {
         if (control.skip) return { ...control, outcome: { kind: 'skipped', reason: control.skip } }
         return { ...control, outcome: { kind: 'limited', reason: 'Pending exploration' } }
       }),
     }
-    // On a new page an expanded navigation control can obscure the page's actual heading.
-    const from = path.at(-1)?.from
-    const parent = from && map.states.find(s => s.id === from)
-    if (state.kind === 'Panel' && state.heading && (!parent || parent.focus === state.focus && parent.label === state.heading ||
-        new URL(parent.url).pathname !== new URL(state.url).pathname))
-      state.label = state.heading
     await options.saveImage(id, image)
     if (options.storageState) map.authenticated = true
     samples.set(state, { words: live.text.split(' '), shape: live.shape, images: JSON.stringify(live.images), variable: new Set() })
-    seen.set(live.key, state)
+    remember(live.key, state)
     map.states.push(state)
     if (!full) pending.push(state)
-    const title = titleOf(state)
-    const group = names.get(title) || []
-    group.push(state)
-    names.set(title, group)
-    if (group.length > 1) distinguish(map, group, title)
+    rememberTitle(state)
     return state
   }
 
@@ -280,10 +331,14 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   const attemptLimit = Math.min(500, map.scope.maxStates * 10)
   const sourceOf = (step: Step) => map.states.find(s => s.id === step.from)!
   const pathTo = (step?: Step) => step ? sourceOf(step).path.concat(step) : []
-  const stopReason = () => map.rateLimit ? map.rateLimit.source === 'Start page' ? 'Start page rate limit' : 'Site rate limit' :
-    resumable && options.pause?.() ? 'Paused' :
-    map.states.length >= maxStates ? 'State limit' : done >= attemptLimit ? 'Exploration limit' :
-      Math.max(nextStart, Date.now()) - start - reviewTime >= (full ? 900_000 : 300_000) ? 'Time limit' : undefined
+  function stopReason() {
+    if (map.stopReason) return map.stopReason
+    if (map.rateLimit) return map.rateLimit.source === 'Start page' ? 'Start page rate limit' : 'Site rate limit'
+    if (resumable && options.pause?.()) return 'Paused'
+    if (map.states.length >= maxStates) return 'State limit'
+    if (done >= attemptLimit) return 'Exploration limit'
+    if (Math.max(nextStart, Date.now()) - start - reviewTime >= (full ? 900_000 : 300_000)) return 'Time limit'
+  }
 
   const capacity = () => Math.min(pathIntervalSeconds || options.storageState || options.review ? 1 : 3,
     attemptLimit - done, maxStates - map.states.length)
@@ -346,7 +401,7 @@ export async function discover(map: Snapshot, options: MappingOptions) {
     async function visit(step: Step | undefined, serial: boolean) {
       let result: Candidate | undefined
       try {
-        await walk(browser, map, pathTo(step), browserOptions, async candidate => {
+        await walk(browser, map, pathTo(step), { ...browserOptions, needsImage: key => !knownView(key, pathTo(step)) }, async candidate => {
           if (!serial) {
             result = candidate
             return
@@ -370,9 +425,22 @@ export async function discover(map: Snapshot, options: MappingOptions) {
       } catch (error) {
         options.signal?.throwIfAborted()
         if (!step || error instanceof SessionError || error instanceof ChangedWhilePaused) throw error
+        if (error instanceof BrowserVerification) map.stopReason = 'Site verification check'
+        const at = error instanceof UnavailableStep ? error.at : error instanceof AmbiguousClick ? error.outcome.at : undefined
+        // A moving feed can remove one entry used by hundreds of later steps.
+        // Retain its original capture and defer only paths that need that exact click.
+        if (full && at && at.from !== step.from) {
+          for (const state of map.states) {
+            if (!state.path.some(s => s.from === at.from && s.index === at.index)) continue
+            for (const action of state.actions) {
+              if (action.outcome.kind === 'limited' && action.outcome.reason === 'Pending exploration')
+                action.outcome = { kind: 'limited', reason: 'Earlier step unavailable', at }
+            }
+          }
+        }
         sourceOf(step).actions[step.index].outcome = resumable && error instanceof RateLimitError
           ? { kind: 'limited', reason: 'Site rate limit' } : error instanceof AmbiguousClick ? error.outcome :
-          { kind: 'failed', reason: error instanceof RateLimitError ? error.reason : readableError(error) }
+          { kind: 'failed', reason: error instanceof RateLimitError ? error.reason : readableError(error), at }
         done++
       }
     }
@@ -400,7 +468,7 @@ export async function discover(map: Snapshot, options: MappingOptions) {
       if (reason) {
         map.stopReason = reason
         if (full) {
-          if (resumable) map.resumable = true
+          if (resumable && reason !== 'Site verification check') map.resumable = true
           for (const state of map.states) for (const { outcome } of state.actions)
             if (outcome.kind === 'limited' && outcome.reason === 'Pending exploration') outcome.reason = reason
         } else {
@@ -429,9 +497,35 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   return map
 }
 
+function replayDifference(expected: Screen, live: Visit['live']) {
+  const actual = live.observation
+  if (actual.url !== expected.url) return 'Page address changed'
+  if (actual.statusHash !== expected.statusHash) return 'Status or alert changed'
+  if (actual.kind !== expected.kind || actual.focus !== expected.focus || actual.background !== expected.background)
+    return 'Active view changed'
+  if (actual.heading !== expected.heading) return 'Page heading changed'
+  if (live.actions.length !== expected.actions.length) {
+    const before = expected.actions.filter(a => !a.skip)
+    const after = live.actions.filter(a => !a.skip)
+    const same = before.length === after.length && before.every((a, i) =>
+      sameControl(a, after[i]) && a.href === after[i].href && a.navigation === after[i].navigation)
+    return 'Control count changed from ' + expected.actions.length + ' to ' + live.actions.length +
+      (same ? ' · Eligible controls matched' : '')
+  }
+  const params = linkParameterChanges(expected.actions, live.actions)
+  if (params) return 'URL parameters · ' + params
+  if (actual.structureHash !== expected.structureHash) return 'Controls or link targets changed'
+  if (expected.outputHash && expected.outputHash !== actual.outputHash) return 'Read-only output changed'
+  if (actual.contentHash !== expected.contentHash && actual.textHash === expected.textHash)
+    return 'Image sources or descriptions changed'
+  return 'Visible content changed'
+}
+
 export async function replay(map: Snapshot, state: Screen, options: BrowserOptions & {
   progress?: (label: string, step: number) => void
 } = {}) {
+  if (!map.authenticated && map.scope.appPostPaths?.length && (options.storageState || options.signIn))
+    throw new Error('Refresh with a test session to approve POST paths for a signed-in replay.')
   if (options.signIn || options.storageState) checkStartAddress(map.url)
   if (options.signIn) options = { ...options, ...await options.signIn() }
   if (map.authenticated && !options.storageState) throw new Error('Replay this map in the CLI with --storage-state.')
@@ -451,13 +545,9 @@ export async function replay(map: Snapshot, state: Screen, options: BrowserOptio
       await walk(browser, map, state.path, options, async ({ image, live, step }) => {
         const expected = step === state.path.length ? state : map.states.find(s => s.id === state.path[step].from)!
         const actual = live.observation
-        const match = actual.fingerprint === expected.fingerprint
-        const params = !match && actual.heading === expected.heading && linkParameterChanges(expected.actions, live.actions)
-        const difference = match ? undefined : actual.url !== expected.url ? 'Page address changed' :
-          expected.statusHash && actual.statusHash !== expected.statusHash ? 'Status or alert changed' :
-          actual.kind !== expected.kind || actual.focus !== expected.focus || actual.background !== expected.background
-            ? 'Active view changed' : params ? 'URL parameters · ' + params : actual.structureHash !== expected.structureHash
-              ? 'Heading or controls changed' : 'Visible content changed'
+        // Older captures can only be checked against the original page fingerprint.
+        const match = expected.fingerprint === (expected.outputHash ? actual.fingerprint : live.pageFingerprint)
+        const difference = match ? undefined : replayDifference(expected, live)
         trace.steps.push({
           label: labels[step], url: actual.url, match, difference,
           image: image!.toString('base64'),

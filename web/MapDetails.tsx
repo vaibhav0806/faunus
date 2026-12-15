@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play } from 'lucide-react'
 import { linkParameterChanges } from '../src/compare.ts'
-import { controlLabel, countMap, describeAmbiguity, groupReasons, needsCli, pageDifferences, pathInventory, pathLabels, routeCoverage, suggestedInterval, titleOf, type ReasonGroup, type Snapshot } from '../src/model.ts'
+import { controlLabel, countMap, describeAmbiguity, groupReasons, interactionCoverage, needsCli, pageDifferences, pathInventory, pathLabels, routeCoverage, sharedNavigation, stoppedAt, suggestedInterval, titleOf, type ReasonGroup, type Snapshot } from '../src/model.ts'
 import { date, hosted, Modal, route, shot } from './shared.tsx'
 
 function explain(reason: string, map: Snapshot, before?: Snapshot) {
@@ -15,6 +15,12 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
   ]
   if (reason.startsWith('The destination page returned HTTP')) return [
     reason, 'The browser received an error page. This path does not count as reaching its destination.',
+  ]
+  if (reason === 'Navigation switched from HTTPS to HTTP.') return [
+    'Link switched to HTTP', 'The browser started on HTTPS and landed on HTTP. Faunus stopped before capturing the page because the connection was no longer secure.',
+  ]
+  if (reason === 'Navigation left the starting origin.') return [
+    'Page outside the scan', 'The protocol, hostname or port changed during navigation. Faunus only captures pages that match the starting address on all three.',
   ]
   if (reason.startsWith('The starting view changed while exploring this path.')) {
     const details = reason.split('this path. ')[1]
@@ -32,6 +38,10 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
   if (reason.includes('There is no document body')) return [
     'No page body to read', 'The browser had no document body when Faunus tried to inspect the page. The exact cause wasn’t recorded.',
   ]
+  if (reason === 'Earlier step unavailable') return ['Paths deferred after an earlier step changed',
+    'Faunus could no longer repeat a click on the way here. It left dependent controls untested and moved to other paths.']
+  if (reason.startsWith('Could not find “')) return [reason,
+    'This control was present in the saved view. It no longer matched when Faunus retraced the path. This can happen on a changing feed.']
   if (reason === 'Control limit') return ['Control limit · ' + map.scope.maxActions + ' per state',
     'These controls were beyond the limit for their state. The same control can appear in several states.']
   if (reason === 'State limit') return ['State limit · ' + map.scope.maxStates + (map.scope.maxStates === 1 ? ' state' : ' states'),
@@ -40,11 +50,15 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
     'The site rate limited the start page, so Faunus did not start the remaining paths.']
   if (reason === 'Site rate limit') return ['Stopped after HTTP 429',
     'Faunus left these paths untried after the site asked it to slow down.']
+  if (reason === 'Site verification check') return ['Stopped for browser verification',
+    'The site asked the browser to complete a check. Faunus left the remaining paths untested.']
   if (reason === 'Depth limit') return ['Click depth limit', 'These states were already ' + map.scope.maxDepth + ' clicks from the start.']
   if (reason === 'Page inspection limit') return [reason, 'Faunus records up to 200 controls per view. Links beyond this limit are excluded from the known path count.']
   if (reason === 'Repeated navigation') return [reason, 'The same navigation link reached its destination elsewhere. These copies were not clicked.']
   if (reason === 'Repeated link') return [reason, 'A link with the same label and destination already reached that address. These copies were set aside.']
-  if (reason === 'Similar pages') return [reason, 'This action gave the same result on two pages with matching layouts and controls. The other copies were left untested.']
+  if (reason === 'Link behind a menu') return [reason, 'The same link already reached its destination before the menu opened. Faunus left the copy behind the menu untested.']
+  if (reason === 'Similar pages') return [reason, 'The same action produced matching results on two similar pages. Faunus left the other copies untested. Inspect a control to see both examples.']
+  if (reason === 'Reordered filters') return [reason, 'Faunus opened both addresses. The filters were in a different order, but the content and controls matched. Faunus tried this action on one ordering.']
   if (reason === 'Repeated choice') return [reason, 'This choice was already selected on a matching form. Other combinations may behave differently.']
   if (reason === 'Paused' || reason === 'Interrupted' || reason === 'Pending exploration') return ['Waiting to be explored', 'These controls are still in the queue.']
   if (reason === 'Exploration limit' || reason === 'Time limit') return [reason, 'The run stopped before these controls could be tried.']
@@ -131,8 +145,10 @@ function Cause({ group, map, before, inspect, failed }: {
     <div className="cause-list">
       {[...affected].map(([state, actions]) => {
         const path = pathLabels(map, state).join(' → ') || 'Start page'
+        const stop = actions.length && stoppedAt(map, state, actions[0])
         return <button key={state.id} onClick={() => inspect(state.id)} title="Inspect this state">
           <span><b>{state.id.toUpperCase()} · {path}</b>
+            {!!stop && stop !== actions[0] && <span>Earlier step · {stop.name}<br/></span>}
             <span>{actions.length ? actions.map(a => controlLabel(state, a)).join(' · ') : state.omitted + ' additional controls'}</span>
           </span><ArrowRight/>
         </button>
@@ -142,10 +158,42 @@ function Cause({ group, map, before, inspect, failed }: {
 }
 
 function Coverage({ map, browse }: { map: Snapshot; browse: (id: string) => void }) {
+  const { links, controls, depth, views, actions, examples } = interactionCoverage(map)
+  if (!map.states.length) return null
+  const roles: Record<string, string> = { menuitem: 'menu item', menuitemradio: 'menu choice', menuitemcheckbox: 'menu checkbox' }
+  const types = [...actions].map(([role, count]) => {
+    const label = roles[role] || role
+    return count + ' ' + label + (count === 1 ? '' : label.endsWith('box') || label.endsWith('switch') ? 'es' : 's')
+  })
+  return <section className="path-report source-report">
+    <h3>What Faunus explored</h3>
+    <dl className="journey-totals">
+      <div><dt>Link clicks</dt><dd>{links}</dd></div>
+      <div><dt>Other interactions</dt><dd>{controls}</dd></div>
+      <div><dt>Longest path</dt><dd>{depth} {depth === 1 ? 'step' : 'steps'}</dd></div>
+    </dl>
+    <p>{[...views].map(([kind, count]) => count + ' ' + kind.toLowerCase() + (count === 1 ? '' : 's')).join(' · ')}.
+      {' '}Click counts include actions with no visible change. Stopped attempts are separate.</p>
+    {!!examples.length && <details className="cause exceptions">
+      <summary><span className="cause-count">{examples.length}</span>
+        <span><b>Views discovered through controls</b>
+          <small>Controls tried · {types.join(' · ')}</small>
+        </span><ChevronDown/></summary>
+      <div className="cause-list">{examples.map(({ from, action, to }) =>
+        <button key={to.id} onClick={() => browse(to.id)}>
+          <span><b>{controlLabel(from, action)}</b>{titleOf(from)} → {titleOf(to)}</span>
+          <small>{to.id.toUpperCase()} · {to.kind}</small><ArrowRight/>
+        </button>)}</div>
+    </details>}
+  </section>
+}
+
+function Addresses({ map, browse }: { map: Snapshot; browse: (id: string) => void }) {
   const [filter, setFilter] = useState('')
   const { visited, total, missing } = pathInventory(map)
   const shown = missing.filter(p => p.path.toLowerCase().includes(filter.trim().toLowerCase()))
   const related = map.states.filter(s => s.similarTo)
+  const menus = sharedNavigation(map)
   const differences = pageDifferences(map)
   if (!total) return null
   return <section className="path-report source-report">
@@ -175,6 +223,17 @@ function Coverage({ map, browse }: { map: Snapshot; browse: (id: string) => void
         </button>)}
       </div>
     </details>}
+    {menus.map(({ labels, pages }) => <details className="cause" key={pages[0].id}>
+      <summary><span className="cause-count">{pages.length}</span><span><b>Pages with shared navigation</b>
+        <small>{labels.join(' · ')}</small></span><ChevronDown/></summary>
+      <p>These pages have the same tabs. Their content and other actions can differ.</p>
+      <div className="cause-list">
+        {pages.map(state => <button key={state.id} onClick={() => browse(state.id)}>
+          <span><b>{route(state.url)}</b>{titleOf(state)}</span>
+          <small>View {state.id.toUpperCase()}</small><ArrowRight/>
+        </button>)}
+      </div>
+    </details>)}
     {!!related.length && <details className="cause">
       <summary><span className="cause-count">{related.length}</span><span><b>Pages with a matching layout</b>
         <small>Each was opened separately. Matching controls can still behave differently.</small></span><ChevronDown/></summary>
@@ -204,6 +263,10 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
   const routes = routeCoverage(map)
   const missing = routes.filter(r => !r.reached)
   const tests = map.formPlan?.cases || []
+  const posts = map.traffic?.appPosts || []
+  const sent = posts.reduce((n, row) => row.status === 'blocked' ? n : n + row.count, 0)
+  const blocked = map.traffic?.blockedPosts || 0
+  const preferences = posts.find(row => row.operation === 'GitHub clone preference' && row.status === 'blocked')?.count || 0
   const canRefresh = !hosted && !busy && !needsCli(map)
   const rateLimited = map.rateLimit || failures.some(g => g.reason.includes('HTTP 429'))
   const pace = map.scope.pathIntervalSeconds
@@ -225,15 +288,26 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
           {cooling ? 'Resume after ' + new Date(map.rateLimit!.retryAt).toLocaleTimeString() : 'Resume scan'}</button>
       </section>}
       <Coverage map={map} browse={browse}/>
+      <Addresses map={map} browse={browse}/>
       {(map.guided || map.authenticated) && <section>
         <h3>{map.authenticated ? 'Signed-in map' : 'Guided map'}</h3>
         <p>{map.guided && 'Faunus followed only the controls selected during this scan. The duration excludes time spent choosing controls. '}
           {map.authenticated && !mapping && !hosted && (needsCli(map) ? 'Use the original CLI options with a fresh test session to refresh or replay.'
             : 'This run’s session has ended. Sign in with the same test account to refresh or replay.')}</p>
       </section>}
-      {!!map.traffic?.blockedPosts && <section className="rate-notice">
-        <h3>{map.traffic.blockedPosts} app {map.traffic.blockedPosts === 1 ? 'request' : 'requests'} blocked · POST</h3>
-        <p>Some apps use POST to load data as well as save it. Faunus blocked these requests, so a view may be incomplete. This alone doesn’t indicate an app failure.</p>
+      {!!(sent || blocked || map.scope.appPostPaths?.length) && <section>
+        <h3>App POST requests · {sent} sent · {blocked} blocked</h3>
+        {!!posts.length && <dl>{posts.map(({ operation, count, status }) =>
+          <div key={operation + ':' + status}>
+            <dt className="break">{operation}</dt>
+            <dd>{count} × {status === 'blocked' ? 'Blocked' : status ? 'HTTP ' + status + (status >= 300 && status < 400 ? ' · Redirect stopped' : '') : 'No response'}</dd>
+          </div>)}</dl>}
+        {posts.some(row => row.status === 0) && <p>Some requests ended without a response. Check the screenshots for missing data.</p>}
+        {!!preferences && <p>Faunus blocked GitHub’s request to remember the clone method. The displayed command can still change.</p>}
+        {blocked > preferences && <p>{!posts.length ? 'This scan saved only a blocked count. A fresh scan shows request categories and response codes.' :
+          'Faunus blocked requests outside the allowed reads. Some views may be missing data. A blocked request doesn’t establish an app error.'}</p>}
+        {!!map.scope.appPostPaths?.length && <p className="break">Resume and replay can send POSTs again to {map.scope.appPostPaths.join(', ')}.</p>}
+        {!!blocked && canRefresh && !rateLimited && <button className="text-button" onClick={refresh}>Review allowed paths <ArrowRight/></button>}
       </section>}
       {rateLimited && !mapping && <section className="rate-notice">
         <h3>Too many requests · HTTP 429</h3>

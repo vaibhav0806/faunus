@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { countMap, describeAmbiguity, followPath, groupReasons, pageDifferences, pathInventory, routeCoverage, stepsOf, titleOf, type Scope, type Screen } from '../src/model.ts'
+import { countMap, describeAmbiguity, followPath, groupReasons, interactionCoverage, pageDifferences, pathInventory, routeCoverage, sharedNavigation, stepsOf, titleOf, type Scope, type Screen } from '../src/model.ts'
 import { discover, newMap, replay } from '../src/mapper.ts'
-import { retryWindow } from '../src/browser.ts'
+import { githubRead, retryWindow } from '../src/browser.ts'
 import { parseForms } from '../src/forms.ts'
 import { sourceRoutes } from '../src/routes.ts'
 import { compare, compareViews, groupNavigation } from '../src/compare.ts'
@@ -58,7 +58,41 @@ test('the bundled map opens with screenshots, and malformed evidence cannot redi
   reject(a => { a.map.states[1].path[0].index = -1 })
   reject(a => { a.map.states[1].url = 'file:///index.html' })
   reject(a => { a.map.states[0].actions[0].outcome = { kind: 'state', to: 's9999' } })
+  reject(a => { a.map.scope.appPostPaths = [42] as unknown as string[] })
+  reject(a => { a.map.traffic = { starts: 1, requests: 1, reused: 0,
+    appPosts: [{ operation: 'Test', status: -1, count: 1 }] } })
   reject(a => { a.map.states[1].actions[0].outcome = { kind: 'grouped', reason: 'Duplicate', examples: [{ from: 's99', index: 2 }] } })
+})
+
+test('the hosted GitHub recording shows data requests and keeps older sidebar captures comparable', async () => {
+  const example = async (name: string) => readArchive(JSON.parse(await readFile(
+    new URL('../faunus/public/examples/' + name + '.json', import.meta.url), 'utf8'))).map
+  const before = await example('github-update')
+  const after = await example('github-1121242')
+  assert.equal(after.previous, before.id)
+  assert.equal(after.project, before.project)
+  assert.equal(after.id, 'ef3404cf-812')
+  assert.equal(after.guided, true)
+  assert.ok(!after.authenticated)
+  assert.equal(countMap(after).failed, 0)
+  assert.deepEqual(after.traffic?.appPosts, [
+    { operation: 'GitHub file tree', status: 200, count: 2 },
+    { operation: 'GitHub clone preference', status: 'blocked', count: 1 },
+  ])
+  const { links, controls, examples } = interactionCoverage(after)
+  assert.deepEqual([links, controls], [5, 4])
+  assert.ok(examples.some(e => e.to.id === 's9' && e.action.name === 'Clone with GitHub CLI' && e.to.outputHash))
+  for (const [first, second] of [[before, after], [after, before]]) {
+    const diff = compareViews(first, second)
+    assert.deepEqual(diff.added, [])
+    assert.deepEqual(diff.missing, [])
+    assert.ok(diff.unchanged.some(pair => pair.after.heading === 'Issues'))
+    assert.ok(diff.changed.some(pair => pair.after.heading === 'guide.md'))
+    assert.ok(!diff.changed.flatMap(pair => pair.reasons).some(reason => reason.startsWith('Different result')))
+  }
+  const directory = after.states.find(s => s.heading === 'docs')!
+  directory.actions.find(a => a.name === 'docs' && a.flags?.includes('expanded=true'))!.flags = 'expanded=false'
+  assert.ok(compareViews(before, after).added.includes(directory))
 })
 
 test('discovers five states on one URL, records cycles, and replays a panel from scratch', async t => {
@@ -79,6 +113,39 @@ test('discovers five states on one URL, records cycles, and replays a panel from
   const result = await replay(map, panel)
   assert.equal(result.error, undefined)
   assert.deepEqual(result.steps.map(s => s.match), [true, true, true])
+})
+
+test('opens fragment links that switch panels but skips ordinary anchors and the selected tab', async t => {
+  const url = await fixture(t, `<a href="#main">Skip to main content</a>
+    <main id="main"><h1>Package</h1><a href="/users/ada">Author</a>
+    <div role="tablist">
+      <a href="#description" role="tab" aria-selected="true">Description</a>
+      <a href="#history" role="tab" aria-label="Release history. Focus will be moved to the release history panel." aria-controls="history" aria-selected="false">Release history</a>
+      <a href="#details" role="tab" aria-selected="false">Details</a>
+      <a href="#security" role="tab" aria-selected="false">Security</a>
+    </div>
+    <section id="description">Description</section>
+    <section id="history" hidden>Latest release</section>
+    <section id="details" hidden>Metadata</section>
+    <section id="security" hidden>Provenance</section></main>
+    <aside><button aria-expanded="true">Minimize</button></aside>
+    <script>
+      document.querySelector('[role=tablist]').onclick = e => {
+        document.querySelectorAll('[role=tab]').forEach(a => {
+          a.setAttribute('aria-selected', a===e.target)
+          document.getElementById(a.hash.slice(1)).hidden = a!==e.target
+        })
+      }
+    </script>`)
+  const map = await scan(url, { exploration: 'full', maxDepth: 1, maxActions: 3, pathIntervalSeconds: 1 })
+  assert.deepEqual(map.states.map(s => s.focus), ['Description', 'Release history', 'Details', 'Security'])
+  assert.ok(map.states.every(s => s.kind === 'Tab'))
+  const tabs = map.states[0].actions.filter(a => a.role === 'tab')
+  assert.equal(tabs[1].name, 'Release history. Focus will be moved to the release history panel.')
+  assert.equal(map.states[0].actions[0].skip, 'Page anchor')
+  assert.equal(tabs[0].skip, 'Already selected')
+  assert.equal(map.states[1].url, url + '#history')
+  assert.ok((await replay(map, map.states[1])).steps.every(step => step.match))
 })
 
 test('keeps the originating tab when a shared dialog is dismissed', async t => {
@@ -119,6 +186,90 @@ test('retains background content when a shared dialog can dismiss to two otherwi
   assert.deepEqual(trace.steps.map(s => s.match), [true, true, true, true])
 })
 
+test('keeps identical intermediate screens on distinct paths and detects a change behind only one choice', async t => {
+  let pickup = 'Pickup location'
+  const url = await fixture(t, () => `<h1>Order</h1>
+    <button onclick="choose('delivery')">Delivery</button><button onclick="choose('pickup')">Pickup</button>
+    <script>
+      let method
+      function choose(value) {
+        method = value
+        document.body.innerHTML = '<h1>Review</h1><button onclick="more()">Continue</button>'
+      }
+      function more() {
+        document.body.innerHTML = '<h1>Details</h1><button onclick="next()">Next</button>'
+      }
+      function next() {
+        document.body.innerHTML = '<h1>' + (method === 'pickup' ? '${pickup}' : 'Shipping address') + '</h1>'
+      }
+    </script>`)
+  const before = await scan(url, { exploration: 'full' })
+  const paused = await scan(url, { exploration: 'full', maxStates: 4 })
+  assert.equal(paused.stopReason, 'State limit')
+  const resumed = await discover(structuredClone(paused), { saveImage: async () => {} })
+  for (const map of [before, resumed, await scan(url, { exploration: 'all' }), await scan(url)]) {
+    assert.equal(countMap(map).failed, 0)
+    assert.equal(map.states.filter(s => s.heading === 'Review').length, 2)
+    assert.deepEqual(map.states.filter(s => s.heading === 'Details').map(titleOf).sort(), ['Details · Delivery', 'Details · Pickup'])
+    const [delivery, collection] = ['Delivery', 'Pickup'].map(name => {
+      let state = map.states[0]
+      for (const action of [name, 'Continue', 'Next']) state = map.states.find(s => s.id === destination(state, action))!
+      return state
+    })
+    assert.equal(delivery.heading, 'Shipping address')
+    assert.equal(collection.heading, 'Pickup location')
+    assert.deepEqual(stepsOf(map, collection).map(a => a.name), ['Pickup', 'Continue', 'Next'])
+    assert.deepEqual((await replay(map, collection)).steps.map(s => s.match), [true, true, true, true])
+  }
+  pickup = 'Pickup unavailable'
+  const after = await scan(url, { exploration: 'full' })
+  const diff = compare(before, after)
+  assert.deepEqual(diff.changed.map(c => [c.before.heading, c.after.heading]), [['Pickup location', 'Pickup unavailable']])
+  assert.equal(diff.added.length + diff.missing.length, 0)
+})
+
+test('ordinary links between articles converge on the same article even with a local control', async t => {
+  const url = await fixture(t, path => {
+    const related = ['/alpha', '/beta', '/gamma'].filter(href => href !== path)
+      .map(href => '<a href="' + href + '">' + href.slice(1) + '</a>').join('')
+    return '<h1>' + path + '</h1>' + related + (path === '/' ? '' : '<button>Details</button>')
+  })
+  const map = await scan(url, { exploration: 'full', maxDepth: 3 })
+  assert.equal(map.states.length, 4)
+  for (const state of map.states.slice(1)) {
+    for (const link of state.actions.filter(a => a.href))
+      assert.equal(destination(state, link.name), map.states.find(s => s.heading === link.href)!.id)
+  }
+})
+
+test('compares identical review screens reached from repeated controls by their original occurrence', async t => {
+  const url = await fixture(t, `<h1>Plans</h1>
+    <button onclick="choose('Monthly')">Details</button><button onclick="choose('Yearly')">Details</button>
+    <script>
+      function choose(name) {
+        document.body.innerHTML = '<h1>Review</h1><button>Continue</button>'
+        document.querySelector('button').onclick = () => document.body.innerHTML = '<h1>' + name + '</h1>'
+      }
+    </script>`)
+  const before = await scan(url)
+  assert.equal(before.states.length, 5)
+  assert.deepEqual(compare(before, await scan(url)), { added: [], missing: [], changed: [], same: 5 })
+})
+
+test('checks a shared destination in each workspace even when its controls and URL are identical', async t => {
+  const url = await fixture(t, path => {
+    if (path === '/') return '<a href="/team/alpha">Alpha</a><a href="/team/beta">Beta</a>'
+    if (path === '/settings') return `<h1 id="title"></h1>
+      <script>document.querySelector('h1').textContent = sessionStorage.team === '/team/alpha' ? 'Owner settings' : 'Member settings'</script>`
+    return '<h1>Workspace</h1><nav><a href="/settings">Settings</a></nav><script>sessionStorage.team=location.pathname</script>'
+  })
+  const map = await scan(url, { exploration: 'full' })
+  assert.deepEqual(map.states.filter(s => s.url.endsWith('/settings')).map(s => s.heading).sort(), ['Member settings', 'Owner settings'])
+  const member = map.states.find(s => s.heading === 'Member settings')!
+  assert.deepEqual(stepsOf(map, member).map(a => a.name), ['Beta', 'Settings'])
+  assert.deepEqual((await replay(map, member)).steps.map(s => s.match), [true, true, true])
+})
+
 test('discovers through variable text without inventing a new state for every visit', async t => {
   let visits = 0
   const url = await fixture(t, () => '<h1>People</h1>Visitors ' + ++visits +
@@ -133,6 +284,53 @@ test('discovers through variable text without inventing a new state for every vi
   assert.equal(trace.error, undefined)
   assert.deepEqual(trace.steps.map(s => s.match), [false, false])
   assert.equal(trace.steps[0].difference, 'Visible content changed')
+})
+
+test('detects a stale read-only result even when the correct tab is active, without saving field text', async t => {
+  let stale = false
+  const url = await fixture(t, () =>
+    `<h1>Clone</h1><button aria-pressed="false" onclick="this.setAttribute('aria-pressed','true');show()">CLI</button>
+     <input id="command" aria-label="Command" readonly value="https://example.test/demo/acorn.git">
+     <script>function show() { ${stale ? '' : "command.value='gh repo clone demo/acorn'"} }</script>`)
+  const original = await scan(url, { maxDepth: 1 })
+  stale = true
+  const broken = await scan(url, { maxDepth: 1 })
+  assert.equal(countMap(broken).failed, 0)
+  assert.deepEqual(compareViews(original, broken).changed.map(p => p.reasons), [['Read-only output changed']])
+  const trace = await replay(original, original.states[1])
+  assert.deepEqual(trace.steps.map(s => s.match), [true, false])
+  assert.equal(trace.steps[1].difference, 'Read-only output changed')
+  assert.doesNotMatch(JSON.stringify(original), /gh repo clone|acorn\.git/)
+})
+
+test('recognizes an output-only change and ignores editable, credential and form values', async t => {
+  let value = 'first'
+  const url = await fixture(t, () =>
+    `<button onclick="result.value='Next'">Show result</button><input readonly id="result" value="Start">
+     <input value="${value}"><input type="password" readonly value="${value}">
+     <input readonly autocomplete="one-time-code" value="${value}"><input readonly aria-label="Token" value="${value}">
+     <form><input readonly value="${value}"></form>`)
+  const original = await scan(url, { exploration: 'full', maxDepth: 1 })
+  assert.equal(original.states.length, 2)
+  value = 'second'
+  assert.ok((await replay(original, original.states[1])).steps.every(s => s.match))
+  assert.equal(compare(original, await scan(url, { maxDepth: 1 })).same, 2)
+})
+
+test('replay distinguishes image metadata and control count changes without relaxing the match', async t => {
+  let alt = 'Team photo'
+  let buttons = ''
+  const url = await fixture(t, () => '<h1>Team</h1><img width="64" height="64" alt="' + alt + '">' + buttons)
+  const map = await scan(url)
+  const check = async () => (await replay(map, map.states[0])).steps[0]
+  alt = 'Team logo'
+  const image = await check()
+  assert.equal(image.match, false)
+  assert.equal(image.difference, 'Image sources or descriptions changed')
+  buttons = '<button>Projects</button>'
+  assert.equal((await check()).difference, 'Control count changed from 0 to 1')
+  buttons = '<button disabled>Projects</button>'
+  assert.equal((await check()).difference, 'Control count changed from 0 to 1 · Eligible controls matched')
 })
 
 test('uses row context to replay a named action after table rows move', async t => {
@@ -278,6 +476,21 @@ test('waits for an API-backed view and an asynchronous busy panel before observi
   assert.deepEqual(map.states.map(s => s.heading), ['Settled', 'Complete'])
 })
 
+test('waits for a slow document response as part of one link click', async t => {
+  let visits = 0
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html')
+    if (req.url !== '/profile') return res.end('<a href="/profile">Profile</a>')
+    visits++
+    setTimeout(() => res.end('<h1>Member</h1>'), 2900)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close() })
+  const map = await scan('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  assert.equal(visits, 1)
+  assert.equal(map.states[1]?.heading, 'Member')
+})
+
 test('waits for a pending link destination past the quiet-page timeout without clicking again', async t => {
   let visits = 0
   const server = createServer((req, res) => {
@@ -341,6 +554,131 @@ test('recaptures the same page if finishing its animation changes controls after
   assert.equal(map.states[0].actions[0].name, 'Preferences')
 })
 
+test('uses the profile name and tab instead of an expanded activity on a query-only navigation', async t => {
+  const url = await fixture(t, path => '<h1>Ada</h1>' + (path.includes('?') ?
+    '<nav><a href="/ada">Overview</a></nav>' : '<details open><summary>Created 1 repository</summary></details>'))
+  const map = await scan(url + 'ada?tab=following', { maxDepth: 1 })
+  assert.equal(titleOf(map.states[1]), 'Ada · Overview')
+})
+
+test('treats a file tree expanded on arrival as page context and replays a newly opened panel', async t => {
+  const url = await fixture(t, path => path === '/' ? '<a href="/files/notes">Notes</a>' :
+    '<main><h1>Notes</h1><details><summary>Versions</summary>Yesterday</details>' +
+    '<aside><button aria-expanded="true" disabled>Collapse file tree</button></aside></main>')
+  const map = await scan(url, { exploration: 'full' })
+  const [, page, versions] = map.states
+  assert.equal(page.kind, 'Page')
+  assert.equal(page.focus, '')
+  assert.equal(versions.kind, 'Panel')
+  assert.equal(versions.focus, 'Versions')
+  assert.equal(destination(versions, 'Versions'), page.id)
+  assert.ok((await replay(map, versions)).steps.every(s => s.match))
+})
+
+test('switching tabs establishes new disclosure defaults even when the URL stays the same', async t => {
+  const url = await fixture(t, `<main><h1>Pricing</h1>
+    <button role="tab" aria-selected="true" id="personal">Personal</button>
+    <button role="tab" aria-selected="false" onclick="personal.setAttribute('aria-selected', 'false');
+      this.setAttribute('aria-selected','true');business.hidden=false">For businesses</button>
+    <section id="business" hidden>
+      <details open><summary>Included by default</summary>Support</details>
+      <details><summary>Billing details</summary>Annual plans</details>
+    </section></main>`)
+  const map = await scan(url, { exploration: 'full', maxDepth: 2 })
+  const business = map.states.find(s => s.focus === 'For businesses')!
+  assert.equal(business.kind, 'Tab')
+  const details = map.states.find(s => s.id === destination(business, 'Billing details'))!
+  assert.equal(details.kind, 'Panel')
+  assert.equal(details.focus, 'Billing details')
+  assert.ok((await replay(map, details)).steps.every(s => s.match))
+})
+
+test('waits for an expanded control to reveal its panel before saving a screenshot', async t => {
+  let clicks = 0
+  const url = await fixture(t, path => {
+    if (path === '/clicked') { clicks++; return '' }
+    return `<button aria-expanded="false" aria-controls="results" onclick="
+      this.setAttribute('aria-expanded','true');fetch('/clicked');setTimeout(()=>results.hidden=false,350)">Search</button>
+      <section id="results" hidden><input type="search" placeholder="Search this site"><button>Recent queries</button></section>`
+  })
+  const map = await scan(url, { exploration: 'full', maxDepth: 1 })
+  assert.equal(clicks, 1)
+  const panel = map.states[1]
+  assert.equal(panel.kind, 'Panel')
+  assert.ok(panel.actions.some(a => a.name === 'Recent queries'))
+  assert.ok((await replay(map, panel)).steps.every(s => s.match))
+  assert.equal(clicks, 2)
+})
+
+test('waits for a promised dialog when its trigger expands before it mounts', async t => {
+  const url = await fixture(t, `<button aria-expanded="false" aria-haspopup="dialog" onclick="
+    this.setAttribute('aria-expanded','true');setTimeout(()=>search.showModal(),400)">Search</button>
+    <dialog id="search" aria-label="Quick search"><input type="search" placeholder="Search this site"></dialog>`)
+  const map = await scan(url, { maxDepth: 1 })
+  assert.equal(map.states[1].kind, 'Dialog')
+  assert.equal(map.states[1].focus, 'Quick search')
+  assert.ok(map.states[1].actions.some(a => a.name === 'Search this site'))
+})
+
+test('waits for an existing filter to hydrate on return without repeating the click', async t => {
+  let starts = 0, clicks = 0
+  const url = await fixture(t, path => {
+    if (path === '/click') { clicks++; return 'Done' }
+    return `<main><h1>Issues</h1><button id="filter" ${++starts > 1 ? 'hidden' : ''}
+      onclick="fetch('/click');this.remove()">Filter by author</button>
+      <script>setTimeout(() => document.getElementById('filter')?.removeAttribute('hidden'), 310)</script></main>`
+  })
+  const map = await scan(url)
+  assert.equal(countMap(map).failed, 0)
+  assert.equal(destination(map.states[0], 'Filter by author'), 's2')
+  assert.equal(clicks, 1)
+  assert.ok((await replay(map, map.states[1])).steps.every(s => s.match))
+  assert.equal(clicks, 2)
+})
+
+test('waits for the recorded selection before clicking a visible control on a restored tab', async t => {
+  let visits = 0
+  const url = await fixture(t, () =>
+    `<main><button role="tab" aria-selected="true" id="current">${++visits === 1 ? 'Projects' : 'Loading'}</button>
+      <button onclick="document.body.innerHTML='<h1>'+current.innerText+'</h1>'">Details</button>
+      <script>setTimeout(() => {current.innerText='Projects'}, 320)</script></main>`)
+  const map = await scan(url, { exploration: 'full' })
+  assert.equal(countMap(map).failed, 0)
+  assert.equal(map.states[1].heading, 'Projects')
+})
+
+test('empty live regions do not block a click but an explicit state still does', async t => {
+  let visits = 0, marker = ''
+  const url = await fixture(t, () => `<h1>Education</h1><button onclick="this.textContent='Opened'">Teachers</button>` +
+    (++visits === 1 ? `<div role="status" ${marker} style="height:8px"></div>` : ''))
+  const first = await scan(url, { exploration: 'full', maxDepth: 1 })
+  assert.equal(first.states.length, 2)
+  visits = 0
+  marker = 'data-faunus-state="loading"'
+  const second = await scan(url, { exploration: 'full', maxDepth: 1 })
+  assert.equal(countMap(second).failed, 1)
+})
+
+test('an optional cookie notice can disappear without hiding a changed application alert', async t => {
+  let visits = 0, changed = false
+  const url = await fixture(t, () => {
+    const first = ++visits === 1
+    return `<main><h1>Plans</h1><p role="alert">${!first && changed ? 'Plan expired' : 'Active'}</p>
+      <button onclick="document.body.innerHTML='<h1>Teams</h1>'">View teams</button></main>` +
+      (first ? `<aside role="alert">We use optional cookies
+        <button>Accept</button><button>Reject</button></aside>` : '')
+  })
+  const map = await scan(url, { exploration: 'full' })
+  assert.equal(map.states[1].heading, 'Teams')
+  assert.equal(countMap(map).skipped, 2)
+  assert.equal((await replay(map, map.states[1])).steps[0].match, false)
+  visits = 0
+  changed = true
+  const drift = await scan(url, { exploration: 'full' })
+  assert.equal(drift.states.length, 1)
+  assert.equal(countMap(drift).failed, 1)
+})
+
 test('waits for a delayed link without repeating the click or labeling the result after a sidebar', async t => {
   const url = await fixture(t, `<button aria-expanded="true">Collapse menu</button>
     <main><h1>Home</h1><a href="/issues">Issues</a></main>
@@ -377,6 +715,32 @@ test('waits for a transiently missing page body without reopening the site', asy
   assert.deepEqual(map.states.map(s => s.heading), ['Home', 'Docs'])
   assert.equal(visits, 1)
   assert.equal(map.traffic?.continued, 1)
+})
+
+test('a browser challenge with a successful HTTP status cannot count as a visited destination', async t => {
+  let challenge = false
+  const requests: string[] = []
+  const url = await fixture(t, path => {
+    requests.push(path)
+    if (path === '/') return '<a href="/search">Search</a><a href="/other">More</a>'
+    return '<title>Client Challenge</title>' + (challenge ? '' : '<h1>Client Challenge</h1><p>Workshop</p>')
+  })
+  const original = await scan(url, { maxActions: 1 })
+  assert.equal(original.states.length, 2)
+  challenge = true
+  requests.length = 0
+  const map = await scan(url, { exploration: 'full', pathIntervalSeconds: 1 })
+  assert.equal(map.stopReason, 'Site verification check')
+  assert.equal(map.states.length, 1)
+  assert.equal(pathInventory(map).visited, 1)
+  assert.equal(countMap(map).failed, 1)
+  assert.equal(countMap(map).limited, 1)
+  assert.ok(!requests.includes('/other'))
+  assert.ok(!map.resumable)
+  const trace = await replay(original, original.states[1])
+  assert.equal(trace.steps.length, 1)
+  assert.match(trace.error!, /browser verification/)
+  await assert.rejects(scan(url + 'search'), /browser verification/)
 })
 
 test('a rate-limited start page halts new batches and separates attempts from limits', async t => {
@@ -468,8 +832,10 @@ test('stopping during a spacing delay prevents the next start page visit', async
 for (const [source, control] of [
   ['Destination page', '<a href="/busy">Details</a>'],
   ['App request', '<button onclick="fetch(\'/busy\')">Details</button>'],
+  ['App request', '<button onclick="fetch(\'/busy\', {method:\'POST\'})">Details</button>'],
 ]) {
-  test('stops after HTTP 429 (' + source.toLowerCase() + ') without recording an error screen', async t => {
+  const post = control.includes('POST')
+  test('stops after HTTP 429 (' + source.toLowerCase() + (post ? ' POST' : '') + ') without recording an error screen', async t => {
     const requests: string[] = []
     const server = createServer((req, res) => {
       requests.push(req.url!)
@@ -480,7 +846,9 @@ for (const [source, control] of [
     }).listen(0, '127.0.0.1')
     await once(server, 'listening')
     t.after(() => { server.close() })
-    const map = await scan('http://127.0.0.1:' + (server.address() as AddressInfo).port, { pathIntervalSeconds: 1 })
+    const map = await scan('http://127.0.0.1:' + (server.address() as AddressInfo).port,
+      { pathIntervalSeconds: 1, appPostPaths: post ? ['/busy'] : undefined })
+    if (post) assert.deepEqual(map.traffic?.appPosts, [{ operation: '/busy', status: 429, count: 1 }])
     assert.deepEqual(requests, ['/', '/', '/busy'])
     assert.equal(map.states.length, 1)
     assert.equal(map.rateLimit?.source, source)
@@ -592,6 +960,140 @@ test('blocks writes and skips broken, destructive and off-site controls while ex
   assert.equal(countMap(map).skipped, 4)
   assert.equal(map.states[0].actions[0].skip, 'Invalid link')
   assert.equal(requests.some(r => r.startsWith('POST') || r.endsWith('/remove')), false)
+})
+
+test('allows only the expected GitHub read operations, origin and field shapes', async () => {
+  const tree = 'https://github.com/owner/repo/_file_tree'
+  const values = { branch: 'main', start: 'src', stop: 'src/web' }
+  const read = (url: string, body: object) => githubRead(new URL(url), 'application/json', Buffer.from(JSON.stringify(body)))
+  assert.equal(await read(tree, values), 'GitHub file tree')
+  for (const url of [tree.replace('https:', 'http:'), tree.replace('github.com', 'github.com.example.org'),
+    tree + '?write=yes', tree + '/edit']) assert.equal(await read(url, values), undefined)
+  assert.equal(await read(tree, { ...values, _method: 'DELETE' }), undefined)
+  const branches = 'https://github.com/owner/repo/branches/deferred_metadata'
+  assert.equal(await read(branches, { branches: ['main', 'fix/ui'] }), 'GitHub branch metadata')
+  assert.equal(await read(branches, { branches: ['main'], write: true }), undefined)
+  assert.equal(await read(branches, { branches: [{ name: 'main' }] }), undefined)
+  assert.equal(await read(branches, values), undefined)
+  assert.equal(await read('https://github.com/users/set_protocol', values), undefined)
+  const check = async (path: string, key: string, method: string) => {
+    const data = new FormData()
+    data.append('items[item-0][' + key + ']', '1')
+    data.append('_method', method)
+    const request = new Request('https://github.com' + path, { method: 'POST', body: data })
+    return githubRead(new URL(request.url), request.headers.get('content-type')!, Buffer.from(await request.arrayBuffer()))
+  }
+  assert.equal(await check('/commits/badges', 'id', 'get'), 'GitHub commit badges')
+  assert.equal(await check('/a/b/commits/checks-statuses-rollups', 'oid', 'GET'), 'GitHub check statuses')
+  assert.equal(await check('/commits/badges', 'id', 'DELETE'), undefined)
+  assert.equal(await check('/commits/badges', 'comment', 'GET'), undefined)
+  assert.equal(await check('/a/b/commits', 'id', 'GET'), undefined)
+  const sha = 'a'.repeat(40)
+  const diff = '/a/b/diffs/' + sha + '..' + 'b'.repeat(40) + '?base_sha=' + sha + '&whitespace_ignored=false'
+  assert.equal(await check(diff, 'path', 'GET'), 'GitHub file diffs')
+  assert.equal(await check(diff, 'comment', 'GET'), undefined)
+  assert.equal(await check(diff, 'path', 'PATCH'), undefined)
+  for (const path of [diff + '&edit=1', diff.replace('false', 'edit'), diff.replace('/diffs/', '/other/'),
+    diff.replace('base_sha=', 'base_sha=foo'), diff.replace('..', '...')])
+    assert.equal(await check(path, 'path', 'GET'), undefined)
+})
+
+test('an approved app POST loads data on scan and replay without following redirects or persisting bodies', async t => {
+  const calls: string[] = []
+  const server = createServer((req, res) => {
+    if (req.method === 'POST') {
+      calls.push(req.url!)
+      if (req.url === '/redirect') res.writeHead(307, { location: '/bad' })
+      if (req.url === '/deny') res.writeHead(403)
+      return res.end('loaded')
+    }
+    res.setHeader('content-type', 'text/html')
+    res.end(`<h1>Waiting</h1><script>
+      const post = path => fetch(path, { method:'POST', body:'secret-value' }).then(r=>r.text()).catch(()=>'blocked')
+      post('/data').then(text=>document.querySelector('h1').textContent = text)
+      post('/data?other=1'); post('/data/more'); post('/bad'); post('/redirect'); post('/deny')
+      </script>`)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/'
+  for (const path of [url + 'data', '//other', '/*', '/data?q=1', '/a/../b', '/api/%2e%2e/data'])
+    assert.throws(() => newMap({ url, scope: { appPostPaths: [path] } }), /exact POST paths/)
+  const map = await scan(url, { appPostPaths: ['/data', '/redirect', '/deny'] })
+  assert.equal(map.states[0].heading, 'loaded')
+  assert.deepEqual(calls.sort(), ['/data', '/deny', '/redirect'])
+  assert.equal(map.traffic?.blockedPosts, 3)
+  assert.deepEqual(map.traffic?.appPosts?.filter(r => r.status !== 'blocked').map(r => r.status).sort(), [200, 307, 403])
+  assert.equal(map.traffic?.appPosts?.find(r => r.operation === 'Unapproved app request')?.count, 2)
+  assert.equal(map.traffic?.appPosts?.find(r => r.operation === 'Path with query parameters')?.count, 1)
+  assert.doesNotMatch(JSON.stringify(map), /secret-value|other=1/)
+  assert.equal((await replay(map, map.states[0])).steps[0].match, true)
+  assert.equal(calls.length, 6)
+  await assert.rejects(replay(map, map.states[0], { storageState: { cookies: [], origins: [] } }), /approve POST paths/)
+  assert.equal(calls.length, 6)
+  const refreshed = newMap({ url }, map)
+  assert.equal(refreshed.scope.appPostPaths, undefined)
+  const session = { storageState: { cookies: [], origins: [] }, startText: 'loaded' }
+  const signedIn = await discover(newMap({ url, scope: { appPostPaths: ['/data'] } }, map),
+    { ...session, saveImage: async () => {} })
+  assert.ok(signedIn.authenticated)
+  assert.equal((await replay(signedIn, signedIn.states[0], session)).steps[0].match, true)
+  assert.deepEqual(calls.slice(6), ['/data', '/data'])
+})
+
+test('a slow route can start a late approved POST and finish it without a second request', async t => {
+  let posts = 0
+  const server = createServer((req, res) => {
+    if (req.method === 'POST') {
+      posts++
+      setTimeout(() => res.end('Files loaded'), 2400)
+      return
+    }
+    if (req.url === '/projects') {
+      setTimeout(() => res.end('Ready'), 2400)
+      return
+    }
+    res.setHeader('content-type', 'text/html')
+    res.end(`<a href="/projects">Projects</a><script>
+      document.querySelector('a').onclick = async e => {
+        e.preventDefault()
+        await fetch('/projects')
+        history.pushState({}, '', '/projects')
+        document.body.innerHTML = '<h1>Reading files</h1>'
+        setTimeout(async () => {
+          const response = await fetch('/files', {method:'POST'})
+          document.querySelector('h1').textContent = await response.text()
+        }, 140)
+      }
+    </script>`)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/'
+  const map = await scan(url, { waitMs: 220, appPostPaths: ['/files'] })
+  assert.equal(posts, 1)
+  assert.equal(map.states[1].heading, 'Files loaded')
+  assert.deepEqual(map.traffic?.appPosts, [{ operation: '/files', status: 200, count: 1 }])
+})
+
+test('an app POST path cannot authorize a foreign origin, iframe, method override or form submission', async t => {
+  const sent: string[] = []
+  const foreign = await fixture(t, (path, method) => { sent.push(method + ' ' + path); return '' })
+  const url = await fixture(t, (path, method) => {
+    if (method !== 'GET') sent.push(method + ' ' + path)
+    if (path === '/child') return `<script>fetch('/read', {method:'POST'}).catch(()=>{})</script>`
+    return `<h1>Ready</h1><iframe src="/child"></iframe>
+      <form action="/read" method="post" target="destination"></form><iframe name="destination"></iframe>
+      <script>
+        fetch('${foreign}read', {method:'POST'}).catch(()=>{})
+        fetch('/read', {method:'POST',headers:{'X-HTTP-Method-Override':'DELETE'}}).catch(()=>{})
+        document.forms[0].submit()
+      </script>`
+  })
+  const map = await scan(url, { appPostPaths: ['/read'], waitMs: 200 })
+  assert.deepEqual(sent, [])
+  assert.equal(map.traffic?.blockedPosts, 2)
+  assert.ok(map.requestsBlocked >= 4)
 })
 
 test('samples separate option lists without inventing outcomes or exhausting the next action', async t => {
@@ -783,6 +1285,54 @@ test('ignores incidental hover controls after a click and skips clearing data', 
   }
 })
 
+test('keeps the pointer on a disclosure that closes on mouse leave', async t => {
+  const url = await fixture(t, `<nav onmouseleave="toggleMenu(false)">
+    <button aria-expanded="false" onclick="toggleMenu(true)">Products</button>
+    <a href="/docs" hidden>Documentation</a></nav>
+    <script>function toggleMenu(show) {
+      document.querySelector('a').hidden = !show
+      document.querySelector('button').setAttribute('aria-expanded', String(show))
+    }</script>`)
+  const map = await scan(url, { maxDepth: 1 })
+  const menu = map.states[1]
+  assert.equal(menu.kind, 'Panel')
+  assert.equal(menu.focus, 'Products')
+  assert.ok(menu.actions.some(a => a.name === 'Documentation'))
+  assert.ok((await replay(map, menu)).steps.every(s => s.match))
+})
+
+test('a navigation counter may update when the unique label and destination still match', async t => {
+  let visits = 0, target = '/issues'
+  const url = await fixture(t, path => path !== '/' ? '<h1>Results</h1>' :
+    '<nav><a href="' + target + '">Issues ' + ++visits + ' (' + visits + ')</a></nav>')
+  const map = await scan(url)
+  assert.equal(map.states[1].heading, 'Results')
+  const trace = await replay(map, map.states[1])
+  assert.deepEqual(trace.steps.map(step => step.match), [false, true])
+  target = '/other'
+  assert.match((await replay(map, map.states[1])).error || '', /Could not find/)
+})
+
+test('a count can load ahead of a unique section link without changing the replay target', async t => {
+  let visits = 0
+  let links = '<a href="/repo/branches">4 Branches</a>'
+  const url = await fixture(t, path => path !== '/' ? '<h1>Branch list</h1>' :
+    '<main>' + (++visits === 1 ? '<a href="/repo/branches">Branches</a>' : links) + '</main>')
+  const map = await scan(url, { exploration: 'full', maxDepth: 1 })
+  assert.equal(map.states[1].heading, 'Branch list')
+  const trace = await replay(map, map.states[1])
+  assert.deepEqual(trace.steps.map(s => s.match), [false, true])
+  for (const other of [
+    '<a href="/another/branches">4 Branches</a>',
+    '<a href="/repo/branches">4 Branches</a><a href="/repo/branches">2 Branches</a>',
+    '<a href="/repo/branches" onclick="return false">4 Branches</a>',
+    '<a href="/repo/branches">4 Drafts</a>',
+  ]) {
+    links = other
+    assert.ok((await replay(map, map.states[1])).error)
+  }
+})
+
 test('detects a destination swap behind repeated controls when the source is unchanged', async t => {
   const destinations = ['Alpha', 'Beta']
   const url = await fixture(t, () => '<h1>Projects</h1>' + ['First', 'Second'].map((name, index) =>
@@ -916,6 +1466,111 @@ test('full scan keeps investigating identical controls if the first two results 
   assert.equal(map.states.filter(s => s.heading.startsWith('Report')).length, 4)
 })
 
+test('a plain-text exception after two matching invoices still gets explored', async t => {
+  const url = await fixture(t, path => {
+    if (path === '/') return [1, 2, 3, 4].map(i => '<a href="/invoices/' + i + '">Invoice ' + i + '</a>').join('')
+    return `<main><h1>Invoice ${path.at(-1)}</h1><span id="statusText">${path.endsWith('4') ? 'Overdue' : 'Paid'}</span>
+      <button onclick="openDetails()">Details</button>
+      <script>function openDetails() {
+        const label = statusText.textContent === 'Paid' ? 'Receipt' : 'Payment options'
+        document.body.innerHTML = '<h1>' + label + '</h1>'
+      }</script></main>`
+  })
+  const map = await scan(url, { exploration: 'full' })
+  const exception = map.states.find(s => s.heading === 'Payment options')!
+  assert.ok(exception)
+  assert.deepEqual(stepsOf(map, exception).map(a => a.name), ['Invoice 4', 'Details'])
+  assert.equal(countMap(map).grouped, 1)
+  assert.equal(countMap(map).failed, 0)
+  assert.deepEqual(pageDifferences(map).map(row => row.state.heading), ['Invoice 4'])
+  assert.ok(!JSON.stringify(map).includes('Overdue'))
+})
+
+test('a status used as a page slug is not automatically treated as a record name', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    ['paid', 'settled', 'overdue'].map(name => '<a href="/orders/' + name + '">' + name + '</a>').join('') :
+    `<h1>${path.slice(8)}</h1><button onclick="details()">Details</button>
+    <script>function details() {document.body.innerHTML = location.pathname.endsWith('overdue') ?
+      '<h1>Payment options</h1>' : '<h1>Receipt</h1>'}</script>`)
+  const map = await scan(url, { exploration: 'full' })
+  assert.equal(countMap(map).grouped, 0)
+  assert.ok(map.states.some(s => s.heading === 'Payment options'))
+})
+
+test('samples repeated record details without discarding unrelated numbers in the result', async t => {
+  let prices = false
+  const url = await fixture(t, path => path === '/' ?
+    [1, 2, 3, 4].map(i => '<a href="/items/' + i + '">Item ' + i + '</a>').join('') :
+    `<h1>Item ${path.at(-1)}</h1><button onclick="details()">Details</button><script>
+      function details() { const id = location.pathname.at(-1)
+        document.body.innerHTML='<h1>Details for item '+id+'</h1>' + (${prices} ? 'Price $'+id : '')
+      }
+    </script>`)
+  const map = await scan(url, { exploration: 'full' })
+  assert.equal(countMap(map).grouped, 2)
+  assert.equal(map.states.filter(s => s.heading.startsWith('Details')).length, 2)
+  prices = true
+  const changed = await scan(url, { exploration: 'full' })
+  assert.equal(countMap(changed).grouped, 0)
+  assert.equal(changed.states.filter(s => s.heading.startsWith('Details')).length, 4)
+})
+
+test('samples matching root profiles with record-specific links and follows the profile with an extra action', async t => {
+  const members = ['vaibhav0806', 'pratikbin', 'casey', 'robin', 'taylor']
+  const url = await fixture(t, path => {
+    if (path === '/') return members.map(user => '<a href="/' + user + '">' + user + '</a>').join('')
+    const [profile, tab] = path.split('?tab=')
+    if (tab) return '<h1>' + profile.slice(1) + '</h1><p>' + tab + '</p>'
+    return `<main><h1>${profile.slice(1)}</h1>
+      <nav><a href="${profile}?tab=repositories">Repositories</a><a href="${profile}?tab=stars">Stars</a></nav>
+      <button onclick="about.showModal()">About</button><dialog id="about" aria-label="About">Member</dialog>
+      ${profile === '/taylor' ? '<button onclick="access.showModal()">Access</button><dialog id="access" aria-label="Permissions">Owner</dialog>' : ''}
+      </main>`
+  })
+  const map = await scan(url, { exploration: 'full' })
+  const profiles = map.states.filter(s => s.path.length === 1)
+  assert.equal(profiles.length, 5)
+  assert.equal(profiles.filter(s => s.similarTo).length, 3)
+  assert.equal(profiles.filter(s => s.actions.find(a => a.name === 'About')?.outcome.kind === 'grouped').length, 2)
+  assert.equal(profiles.filter(s => s.actions.find(a => a.name === 'Stars')?.outcome.kind === 'grouped').length, 2)
+  const permissions = map.states.find(s => s.focus === 'Permissions')!
+  assert.deepEqual(stepsOf(map, permissions).map(a => a.name), ['taylor', 'Access'])
+  assert.ok((await replay(map, permissions)).steps.every(s => s.match))
+  assert.equal(countMap(map).failed, 0)
+})
+
+test('recognizes shared profile tabs across different content, preserves counts and separates organizations', async t => {
+  const url = await fixture(t, path => {
+    if (path === '/') return '<a href="/alice">@alice</a><a href="/bob">@bob</a><a href="/company">@company</a>'
+    const label = path.slice(1)
+    if (label.includes('?')) return '<h1>' + label + '</h1>'
+    const count = label === 'alice' ? 19 : 37
+    return `<h1>${label}</h1><nav>
+      <a href="${path}?tab=repositories">Repositories ${count}</a>
+      <a href="${path}?tab=projects">Projects</a>
+      <a href="${path}?tab=${label === 'company' ? 'members' : 'stars'}">${label === 'company' ? 'Members' : 'Stars'}</a>
+      <a href="${path}?tab=overview&org=${label}">@${label}</a>
+      </nav>${label === 'bob' ? '<button onclick="details.showModal()">Access</button><dialog id="details">Member</dialog>' : ''}`
+  })
+  const map = await scan(url, { exploration: 'full' })
+  const menus = sharedNavigation(map)
+  assert.equal(menus.length, 1)
+  assert.deepEqual(menus[0].labels, ['Repositories', 'Projects', 'Stars'])
+  assert.deepEqual(menus[0].pages.map(s => s.heading), ['alice', 'bob'])
+  assert.deepEqual(menus[0].pages.map(s => s.actions[0].name), ['Repositories 19', 'Repositories 37'])
+  assert.ok(map.states.some(s => s.kind === 'Dialog'))
+  assert.ok(map.states.some(s => s.heading === 'company?tab=members'))
+  assert.equal(countMap(map).grouped, 0)
+})
+
+test('a directory of root-level handles cannot starve the next section of a small scan', async t => {
+  const url = await fixture(t, path => path !== '/' ? '<h1>' + path + '</h1>' :
+    ['alice', 'bob', 'cecil', 'dora'].map(name => '<a href="/' + name + '">@' + name + '</a>').join('') +
+    '<a href="/tools/estimate">Estimator</a>')
+  const map = await scan(url, { exploration: 'full', maxStates: 3 })
+  assert.deepEqual(map.states.map(s => s.heading), ['', '/alice', '/tools/estimate'])
+})
+
 test('full scan treats required fields, status, disabled actions and link targets as meaningful differences', async t => {
   const url = await fixture(t, path => {
     if (path === '/') return Array.from({ length: 7 }, (_, i) => '<a href="/workspace/' + i + '">Workspace ' + i + '</a>').join('')
@@ -949,6 +1604,147 @@ test('full scan finds new sections before repeated choices and reports unvisited
   assert.equal(report.visited, 3)
   assert.equal(report.total, 4)
   assert.deepEqual(report.missing.map(p => p.path), ['/guide/2'])
+})
+
+test('full scan balances links, menus and multi-step interactions even when a tab reveals many disclosures', async t => {
+  const url = await fixture(t, path => {
+    if (path === '/') return '<nav><button aria-expanded="false" onclick="menu.showModal()">Search</button>' +
+      '<dialog id="menu" aria-label="Search projects">Search</dialog></nav><main>' +
+      '<a href="/guide">Guide</a><a href="/repo">Repository</a>' +
+      Array.from({ length: 35 }, (_, i) => '<a href="/item' + i + '/info">Item ' + i + '</a>').join('') + '</main>'
+    if (path === '/guide') return '<main><button role="tab" onclick="faq.hidden=false">FAQ</button><div id="faq" hidden>' +
+      Array.from({ length: 20 }, (_, i) => '<details><summary>Why ' + i + ' works</summary>Info</details>').join('') + '</div></main>'
+    if (path === '/repo') return `<main><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');cli.hidden=false">Code</button>
+      <button id="cli" aria-pressed="false" hidden onclick="this.setAttribute('aria-pressed','true');document.querySelector('dialog').showModal()">CLI</button>
+      <dialog aria-label="Clone command">Example</dialog></main>`
+    return '<h1>' + path + '</h1>'
+  })
+  const map = await scan(url, { exploration: 'full', maxStates: 10 })
+  assert.ok(map.states.some(s => s.focus === 'Search projects'))
+  const command = map.states.find(s => s.focus === 'Clone command')!
+  assert.ok(command, JSON.stringify(map.states.map(s => stepsOf(map, s).map(a => a.name))))
+  assert.deepEqual(stepsOf(map, command).map(a => a.name), ['Repository', 'Code', 'CLI'])
+  assert.ok(map.states.some(s => s.heading.startsWith('/item')))
+  assert.ok(map.states.filter(s => s.focus.startsWith('Why ')).length <= 2)
+  const coverage = interactionCoverage(map)
+  assert.equal(coverage.links + coverage.controls, countMap(map).transitions + countMap(map).unchanged)
+  assert.equal(coverage.depth, Math.max(...map.states.map(s => s.path.length)))
+  assert.ok(coverage.examples.some(sample => sample.to === command && sample.action.name === 'CLI'))
+  assert.equal(coverage.views.get('Dialog'), 2)
+  assert.ok((await replay(map, command)).steps.every(s => s.match))
+})
+
+test('groups a proven link behind an open navigation menu while still exploring new destinations', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    `<nav><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');extra.hidden=false">Products</button>
+      <a id="extra" href="/new" hidden>Details</a></nav><main><a href="/story">Details</a></main>` :
+    '<h1>' + path + '</h1>')
+  const map = await scan(url, { exploration: 'full', maxDepth: 2, pathIntervalSeconds: 1 })
+  const menu = map.states.find(s => s.kind === 'Panel')!
+  assert.ok(map.states.some(s => s.heading === '/new'))
+  assert.deepEqual(menu.actions.find(a => a.href === '/story')?.outcome,
+    { kind: 'grouped', reason: 'Link behind a menu', examples: [{ from: 's1', index: 1 }] })
+  assert.equal(interactionCoverage(map).links, 2)
+})
+
+test('a vanished feed entry suspends its dependent paths without losing the original evidence', async t => {
+  let visits = 0
+  const url = await fixture(t, path => {
+    if (path === '/') return (++visits <= 2 ? '<a href="/story">Latest activity</a>' : '') +
+      '<a href="/help">Help</a>'
+    if (path === '/help') return '<h1>Help</h1>'
+    return '<h1>Activity</h1>' + ['History', 'Details', 'Members', 'Summary'].map(title =>
+      '<a href="/' + title + '">' + title + '</a>').join('')
+  })
+  const map = await scan(url, { exploration: 'full', pathIntervalSeconds: 1 })
+  assert.equal(map.states[1].heading, 'Activity')
+  assert.ok(map.states.some(s => s.heading === 'Help'))
+  assert.equal(countMap(map).failed, 1)
+  assert.equal(groupReasons(map, 'limited').find(g => g.reason === 'Earlier step unavailable')?.count, 3)
+  assert.equal(map.traffic?.starts, 4)
+  assert.equal(map.states[0].actions[0].outcome.kind, 'state')
+  for (const { outcome } of map.states[1].actions)
+    assert.deepEqual('at' in outcome && outcome.at, { from: 's1', index: 0 })
+})
+
+test('a changed intermediate view defers only paths through the unavailable step', async t => {
+  let visits = 0
+  const url = await fixture(t, path => {
+    if (path === '/') return '<a href="/education">Education</a>'
+    if (path === '/education') return '<p role="alert">' + (++visits === 1 ? 'Open' : 'Closed') +
+      '</p><a href="/teachers">Teachers</a>'
+    return '<h1>Teachers</h1><button>Plans</button><button>Benefits</button><button>Training</button>'
+  })
+  const map = await scan(url, { exploration: 'full', pathIntervalSeconds: 1 })
+  assert.equal(map.states[2].heading, 'Teachers')
+  assert.equal(countMap(map).failed, 1)
+  assert.equal(map.states[2].actions[0].outcome.kind, 'unchanged')
+  assert.equal(groupReasons(map, 'limited').find(g => g.reason === 'Earlier step unavailable')?.count, 1)
+  for (const { outcome } of map.states[2].actions.slice(1))
+    assert.deepEqual('at' in outcome && outcome.at, { from: 's2', index: 0 })
+})
+
+test('a directory gets a second main-content sample before global links and self-links', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    `<header><a href="/news">News</a><a href="/contact">Contact</a></header>
+     <main><a href="/">Directory</a><button>Block or report user</button>
+     <a href="/ada">@ada</a><a href="/grace">@grace</a><a href="/linus">@linus</a></main>` :
+    '<h1>' + path + '</h1>')
+  const map = await scan(url, { exploration: 'full', pathIntervalSeconds: 1, maxActions: 3 })
+  assert.deepEqual(map.states.slice(1).map(s => s.heading), ['/ada', '/grace', '/news'])
+  assert.equal(map.states[0].actions.find(a => a.name === 'Block or report user')!.outcome.kind, 'skipped')
+})
+
+test('a short scan reaches the main content before competing links in a banner and header', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    `<aside><a href="/help/cookies">View cookies</a></aside>
+     <header><nav><a href="/welcome">Welcome</a></nav></header>
+     <main><a href="/browse/benefits">Benefits</a><a href="/browse/education">Education</a></main>` :
+    '<h1>' + path + '</h1>')
+  const map = await scan(url, { exploration: 'full', maxStates: 2 })
+  assert.equal(map.states[1].heading, '/browse/benefits')
+  assert.equal(countMap(map).limited, 3)
+})
+
+test('a long category list with index documents leaves room for an individual product', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    ['art', 'travel', 'history', 'nature', 'food'].map(s => '<a href="/books/category/' + s + '/index.html">' + s + '</a>').join('') +
+      '<a href="/books/a-good-book/index.html">A good book</a>' : '<h1>' + path + '</h1>')
+  const map = await scan(url, { exploration: 'full', maxStates: 3 })
+  assert.deepEqual(map.states.map(s => s.heading), ['', '/books/category/art/index.html', '/books/a-good-book/index.html'])
+})
+
+test('reordered filters only share follow-up work after the pages render the same content', async t => {
+  const paths = ['size=M&color=blue', 'color=blue&size=M', 'size=S&color=blue', 'color=blue&size=S',
+    'size=M&size=L', 'size=L&size=M']
+  const url = await fixture(t, path => path === '/' ?
+    paths.map((query, i) => '<a href="/shop?' + query + '">Filters ' + i + '</a>').join('') :
+    '<h1>Shirts</h1><span>' + (path === '/shop?' + paths[3] ? 'Unavailable' : 'Available') +
+    '</span><button onclick="sizes.showModal()">Size guide</button><dialog id="sizes" aria-label="Sizing">Chart</dialog>')
+  const map = await scan(url, { exploration: 'full' })
+  const pages = map.states.filter(s => s.path.length === 1)
+  assert.equal(pages.length, paths.length)
+  assert.equal(countMap(map).grouped, 1)
+  const result = pages.find(s => s.url.endsWith(paths[1]))!.actions[0].outcome
+  assert.equal(result.kind, 'grouped')
+  assert.equal(result.reason, 'Reordered filters')
+  assert.deepEqual(result.examples, [{ from: pages.find(s => s.url.endsWith(paths[0]))!.id, index: 0 }])
+  assert.equal(map.states.filter(s => s.kind === 'Dialog').length, 5)
+  assert.equal(countMap(map).failed, 0)
+  assert.ok((await replay(map, pages.find(s => s.url.endsWith(paths[1]))!)).steps.every(s => s.match))
+})
+
+test('repeated review steps keep their continuations until the actual outcomes are known', async t => {
+  const url = await fixture(t, path => path === '/' ?
+    [1, 2, 3].map(i => '<a href="/cases/' + i + '">Case ' + i + '</a>').join('') :
+    `<h1>Case ${path.at(-1)}</h1><button onclick="review()">Review</button>
+    <script>
+      function review(){document.body.innerHTML='<h1>Review</h1><button onclick="details()">Details</button>'}
+      function details(){document.body.innerHTML='<h1>'+(location.pathname.endsWith('/3')?'Exception':'Standard')+'</h1>'}
+    </script>`)
+  const map = await scan(url, { exploration: 'full' })
+  assert.ok(map.states.some(s => s.heading === 'Exception'))
+  assert.equal(countMap(map).failed, 0)
 })
 
 test('full scan explores dependent radio questions before setting aside repeated answers', async t => {

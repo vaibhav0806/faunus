@@ -12,7 +12,7 @@ export function isExample(id: string) {
 }
 
 export async function loadExample() {
-  const runs = await Promise.all(['github', 'github-update'].map(async name => {
+  const runs = await Promise.all(['github', 'github-update', 'github-1121242'].map(async name => {
     const response = await fetch('/examples/' + name + '.json')
     if (!response.ok) throw new Error('Could not open the GitHub example.')
     return readArchive(await response.json())
@@ -21,7 +21,7 @@ export async function loadExample() {
     examples.add(run.map.id)
     opened.set(run.map.id, run)
   }
-  return runs[1].map.id
+  return runs.at(-1)!.map.id
 }
 
 export async function openFiles(files: File[]) {

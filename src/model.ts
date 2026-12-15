@@ -6,6 +6,7 @@ export type Scope = {
   pathIntervalSeconds: number
   viewport: 'desktop' | 'mobile'
   exploration: 'full' | 'focused' | 'all'
+  appPostPaths?: string[]
 }
 
 export const defaults: Scope = {
@@ -44,6 +45,7 @@ export type Control = {
   context?: string
   flags?: string
   navigation?: boolean
+  inMain?: boolean
   interactiveLink?: boolean
   optionGroup?: number
   radioGroup?: number
@@ -58,7 +60,8 @@ export type Outcome =
   | { kind: 'state'; to: string }
   | { kind: 'ambiguous'; control: string; at?: Step; reason: string }
   | { kind: 'grouped'; reason: string; examples?: Step[] }
-  | { kind: 'unchanged' | 'skipped' | 'limited' | 'failed'; reason: string }
+  | { kind: 'failed' | 'limited'; reason: string; at?: Step }
+  | { kind: 'unchanged' | 'skipped'; reason: string }
 
 export type Action = Control & { outcome: Outcome }
 
@@ -90,6 +93,8 @@ export type Observation = {
   bodyHash: string
   fingerprint: string
   contentHash: string
+  textHash?: string
+  outputHash?: string
 }
 
 export type Screen = Observation & {
@@ -98,6 +103,7 @@ export type Screen = Observation & {
   variable?: boolean
   scanKey?: string
   layout?: string
+  sampleHash?: string
   similarTo?: string
   adjusted?: number
   path: Step[]
@@ -184,7 +190,10 @@ export type Snapshot = {
   scope: Scope
   states: Screen[]
   requestsBlocked: number
-  traffic?: { starts: number; requests: number; reused: number; continued?: number; blockedPosts?: number }
+  traffic?: {
+    starts: number; requests: number; reused: number; continued?: number; blockedPosts?: number
+    appPosts?: { operation: string; status: number | 'blocked'; count: number }[]
+  }
   rateLimit?: RateLimit
   stopReason?: string
   resumable?: boolean
@@ -300,21 +309,76 @@ function sectionOf(url: URL) {
   const path = hashRoute ? hashRoute[2] : url.pathname
   const parts = path.split('/').filter(Boolean)
   const prefix = hashRoute ? url.pathname + url.search + hashRoute[1] : ''
+  if (parts.length > 1 && /^index\.html?$/i.test(parts.at(-1)!)) parts.pop()
   const key = prefix + (parts.length < 2 ? path : '/' + parts.slice(0, -1).join('/') + '/')
-  return { key, nested: parts.length >= 2, variant: hashRoute ? hashRoute[3] : url.search + url.hash }
+  return { key, item: parts.at(-1), nested: parts.length >= 2, variant: hashRoute ? hashRoute[3] : url.search + url.hash }
 }
 
 export function pathSection(address: string) {
   return sectionOf(new URL(address)).key
 }
 
+export function recordName(view: Pick<Observation, 'url' | 'heading'>) {
+  const name = sectionOf(new URL(view.url)).item?.toLowerCase()
+  const heading = view.heading.toLowerCase()
+  if (name && (heading === name || heading.endsWith(' ' + name))) return name
+}
+
+// Only the current record may vary in a tab link. Preserve the tab and all other parameters.
+export function recordTab(state: Pick<Observation, 'url'>, action: Control) {
+  if (!action.href || !action.navigation || action.interactiveLink || action.role !== 'link') return
+  const pathname = new URL(state.url).pathname.replace(/\/$/, '')
+  if (!pathname) return
+  const href = matchAddress(action.href)
+  if (!href.startsWith(pathname)) return
+  const tab = href.slice(pathname.length)
+  if (/^(?:\/|\/?\?[\w-]+=)[\w-]+\/?$/.test(tab)) return tab
+}
+
+export function menuLabel(name: string) {
+  return name.replace(/(?:\s+\(?[\d,.]+[km]?\)?)+$/i, '')
+}
+
+// A shared menu is a planning hint, not evidence that the rest of the page matched.
+export function navigationPattern(state: Pick<Observation, 'url' | 'kind'> & { actions: Control[] }) {
+  const url = new URL(matchAddress(state.url))
+  if (url.search || url.hash || state.kind === 'Dialog') return
+  const tabs = new Map<string, string>()
+  for (const action of state.actions) {
+    const tab = recordTab(state, action)
+    if (tab) tabs.set(tab, menuLabel(action.name))
+  }
+  if (tabs.size < 2) return
+  return { key: JSON.stringify([url.pathname.split('/').filter(Boolean).length, [...tabs]]), labels: [...tabs.values()] }
+}
+
+export function sharedNavigation(map: Snapshot) {
+  const groups = new Map<string, { labels: string[]; pages: Screen[] }>()
+  const seen = new Set<string>()
+  for (const state of map.states) {
+    const address = matchAddress(state.url)
+    if (seen.has(address)) continue
+    seen.add(address)
+    const pattern = navigationPattern(state)
+    if (!pattern) continue
+    const group = groups.get(pattern.key) || { labels: pattern.labels, pages: [] }
+    group.pages.push(state)
+    groups.set(pattern.key, group)
+  }
+  return [...groups.values()].filter(group => group.pages.length > 1)
+}
+
 export function siblingSection(state: Screen, parent?: Screen) {
   const via = state.path.at(-1)
-  const href = via && parent?.actions[via.index]?.href
-  if (!href || !parent || state.omitted || state.kind === 'Dialog') return
+  const link = via && parent?.actions[via.index]
+  if (!link?.href || !parent || state.omitted || state.kind === 'Dialog') return
   const url = new URL(matchAddress(state.url))
   const section = sectionOf(url)
-  if (!section.nested || new URL(matchAddress(href), parent.url).href !== url.href) return
+  if (new URL(matchAddress(link.href), parent.url).href !== url.href) return
+  if (!section.nested) {
+    if (link.navigation || link.interactiveLink || !recordName(state)) return
+    return JSON.stringify(['root', parent.id, section.variant])
+  }
   return JSON.stringify([section.key, section.variant])
 }
 
@@ -354,7 +418,8 @@ export function pageDifferences(map: Snapshot) {
         (a.flags !== b.flags || a.skip !== b.skip || matchAddress(a.href || '') !== matchAddress(b.href || ''))))
       const detail = extra ? 'Extra control · ' + extra.name : missing ? 'Control absent · ' + missing.name :
         changed ? 'Different control · ' + changed.name :
-        state.statusHash !== reference.statusHash ? 'Different status or alert' : ''
+        state.statusHash !== reference.statusHash ? 'Different status or alert' :
+        state.sampleHash !== reference.sampleHash ? 'Different page content' : ''
       if (detail) results.push({ state, reference, count, detail })
     }
   }
@@ -406,11 +471,11 @@ export function journeyMatches(map: Snapshot, goal: string, related: string[] = 
 
 export function stoppedAt(map: Snapshot, state: Screen, target: Action) {
   const outcome = outcomeOf(target)
-  if (outcome.kind !== 'ambiguous') return
-  if (outcome.at) {
+  if ('at' in outcome && outcome.at) {
     const { from, index } = outcome.at
     return map.states.find(s => s.id === from)?.actions[index]
   }
+  if (outcome.kind !== 'ambiguous') return
   const matches = [...stepsOf(map, state), target].filter(a => a.name === outcome.control)
   return matches.length === 1 ? matches[0] : undefined
 }
@@ -443,6 +508,34 @@ export function countMap(snapshot: Snapshot) {
     }
   }
   return counts
+}
+
+// Only count actions with a recorded result. A path can stop before the target control.
+export function interactionCoverage(map: Snapshot) {
+  const views = new Map<Observation['kind'], number>()
+  const actions = new Map<string, number>()
+  const examples: { from: Screen; action: Action; to: Screen }[] = []
+  const pages = new Map(map.states.map(s => [s.id, s]))
+  let depth = 0, links = 0, controls = 0
+  for (const from of map.states) {
+    depth = Math.max(depth, from.path.length)
+    views.set(from.kind, (views.get(from.kind) || 0) + 1)
+    for (const action of from.actions) {
+      const outcome = action.outcome
+      if (outcome.kind !== 'state' && outcome.kind !== 'unchanged') continue
+      if (action.role === 'link' && action.href) {
+        links++
+        continue
+      }
+      controls++
+      actions.set(action.role, (actions.get(action.role) || 0) + 1)
+      if (outcome.kind !== 'state') continue
+      const to = pages.get(outcome.to)!
+      const via = to.path.at(-1)
+      if (via?.from === from.id && from.actions[via.index] === action) examples.push({ from, action, to })
+    }
+  }
+  return { links, controls, depth, views, actions, examples }
 }
 
 export type ReasonGroup = {

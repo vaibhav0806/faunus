@@ -95,7 +95,9 @@ export function Inspector({ map, state, version, select, close, previousStep, bu
     const outcome = outcomeOf(action)
     if (outcome.kind === 'state') return []
     const stop = stoppedAt(map, original, action)
-    const reason = stop && stop !== action ? 'Never reached. Faunus couldn’t tell which “' + stop.name + '” to click earlier.' : outcome.reason
+    const reason = stop && stop !== action ? outcome.kind === 'ambiguous'
+      ? 'Never reached. Faunus couldn’t tell which “' + stop.name + '” to click earlier.'
+      : 'Never reached. The earlier step “' + stop.name + '” was unavailable.' : outcome.reason
     return [{ action, reason, warning: outcome.kind === 'failed' || outcome.kind === 'ambiguous' }]
   })
   const term = filter.trim().toLowerCase()
@@ -123,7 +125,7 @@ export function Inspector({ map, state, version, select, close, previousStep, bu
       </button>
       {state.variable && <p className="sub">Some content varied across visits to this view.</p>}
       {original.similarTo && <button className="arrival" onClick={() => select(original.similarTo!)}>
-        <ArrowLeft/><span>Layout and controls match <b>{original.similarTo.toUpperCase()}</b></span>
+        <ArrowLeft/><span>Similar layout to <b>{original.similarTo.toUpperCase()}</b></span>
       </button>}
       {!!state.adjusted && <p className="sub">Links or controls varied on return. Faunus matched the intended control before continuing.</p>}
       {steps.length > 0 && <button className="arrival" onClick={previousStep}>

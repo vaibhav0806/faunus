@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Library } from './library.ts'
-import { countMap, pathInventory, routeCoverage, titleOf, type Scope } from './model.ts'
+import { countMap, interactionCoverage, pathInventory, routeCoverage, titleOf, type Scope } from './model.ts'
 import { newMap } from './mapper.ts'
 import { compare, groupNavigation } from './compare.ts'
 import { start } from './server.ts'
@@ -33,11 +33,12 @@ const help = [
   '  --forms FILE      JSON test cases for a local app with disposable inputs',
   '  --source FOLDER   Read local frontend routes and compare them to visited paths',
   '  --allow-local-posts    Permit one real native POST per named local test case',
+  '  --app-post PATH   Allow an exact same-origin POST path on map or refresh. Repeat for more paths.',
   '  --storage-state FILE   Playwright test session for this command only',
   '  --json            Print machine-readable output',
   '',
-  'Use a disposable test environment. Faunus clicks controls. GET requests and',
-  'client-side actions may have effects even with form submissions and writes blocked.',
+  'Use disposable data. Clicks and approved POST requests can have side effects.',
+  'Resume and replay reuse approved paths. Refresh requires approval again.',
 ].join('\n')
 
 async function main() {
@@ -48,11 +49,14 @@ async function main() {
       actions: { type: 'string' }, wait: { type: 'string' }, interval: { type: 'string' }, url: { type: 'string' },
       'storage-state': { type: 'string' }, port: { type: 'string' },
       exploration: { type: 'string' }, forms: { type: 'string' }, 'allow-local-posts': { type: 'boolean' },
+      'app-post': { type: 'string', multiple: true },
       source: { type: 'string' },
       mobile: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
   })
   if (!command || values.help || command === 'help') return console.log(help)
+  if (values['app-post'] && command !== 'map' && command !== 'refresh')
+    throw new Error('Use --app-post with map or refresh. Resume and replay use saved POST settings.')
   if (command === 'setup') {
     const cli = fileURLToPath(new URL('cli.js', import.meta.resolve('playwright/package.json')))
     execFileSync(process.execPath, [cli, 'install', 'chromium'], {
@@ -124,6 +128,7 @@ async function main() {
   if (old?.authenticated && !options.storageState) throw new Error('Provide the test session with --storage-state.')
   if (old?.formPlan && !options.forms) throw new Error('Provide the test cases with --forms.')
   const scope: Partial<Scope> = { ...old?.scope, pathIntervalSeconds: values.interval === undefined ? undefined : Number(values.interval) }
+  scope.appPostPaths = values['app-post']
   if (!old && !options.storageState && !options.allowLocalPosts) scope.exploration = 'full'
   if (values.exploration && old && values.exploration !== old.scope.exploration) {
     delete scope.maxStates
@@ -153,6 +158,10 @@ async function main() {
   console.log('\n' + map.name + ' · ' + map.id)
   console.table(map.states.map(s => ({ id: s.id, state: titleOf(s), steps: s.path.length })))
   console.log(countMap(map))
+  const { links, controls, depth } = interactionCoverage(map)
+  console.log('Link clicks · ' + links + ' · Other interactions · ' + controls + ' · Longest path · ' + depth)
+  if (map.traffic?.appPosts?.length) console.table(map.traffic.appPosts.map(({ operation, status, count }) =>
+    ({ operation, status: status || 'No response', count })))
   const paths = pathInventory(map)
   console.log(paths.visited + ' of ' + paths.total + ' known paths visited')
   if (map.resumable) console.log(map.stopReason + ' · Continue with npm run faunus -- resume ' + map.id)
