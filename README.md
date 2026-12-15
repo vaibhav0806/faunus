@@ -8,7 +8,7 @@ Faunus opens your app in Chromium and saves a screenshot and a path to each view
 
 [![Faunus showing the captured path from this repository through Code to the GitHub CLI tab](docs/workspace.png)](https://faunus.0xvaibhav.com/workspace/#74e09ef2-cd6/s9)
 
-The **web workspace** opens a guided capture of this repository. Select a state and use **View steps** to follow the recorded clicks. **Coverage** shows which controls were tried, skipped or left unexplored.
+The **web workspace** opens a guided capture of this repository. [Compare two runs](https://faunus.0xvaibhav.com/workspace/#ef69e01a-19c/compare) and select **guide.md** to see the new setup instructions appear on GitHub. In **Flow map**, select a state and use **View steps** to follow the recorded clicks. **Coverage** shows which controls were tried, skipped or left unexplored.
 
 The **local workspace** runs the same interface with a Chromium scanner. Use it to map your own app, sign in with a test account, replay paths and refresh maps.
 

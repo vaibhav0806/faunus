@@ -50,7 +50,7 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
   if (reason === 'Exploration limit' || reason === 'Time limit') return [reason, 'The run stopped before these controls could be tried.']
   if (reason === 'Large option list') return [reason, 'Quick scans plan one choice per list with six or more eligible options. Other choices remain untested.']
   if (reason === 'End of local POST case') return [reason, 'Automatic exploration ends after a write to avoid sending it again.']
-  if (reason === 'Not selected during review') return [reason, 'Only selected controls were explored. Refresh to choose a different path.']
+  if (reason === 'Not selected during review') return [reason, 'Only selected controls were explored. Start a new guided scan locally to choose different paths.']
   if (reason === 'Ambiguous form button') return [reason, 'Several form buttons matched this test. Use a unique submit label.']
   return [reason]
 }

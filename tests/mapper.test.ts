@@ -41,6 +41,12 @@ test('the bundled map opens with screenshots, and malformed evidence cannot redi
   assert.equal(map.guided, true)
   assert.ok(map.states.length > 1)
   assert.equal(countMap(map).failed, 0)
+  const update = await readFile(new URL('../faunus/public/examples/github-update.json', import.meta.url), 'utf8')
+  const { map: newer } = readArchive(JSON.parse(update))
+  assert.equal(newer.previous, map.id)
+  assert.equal(newer.project, map.project)
+  assert.equal(countMap(newer).failed, 0)
+  assert.ok(compareViews(map, newer).changed.some(pair => pair.after.heading === 'guide.md'))
   assert.throws(() => readArchive(map))
   function reject(edit: (archive: Archive) => void) {
     const archive = JSON.parse(raw)
@@ -272,6 +278,32 @@ test('waits for an API-backed view and an asynchronous busy panel before observi
   assert.deepEqual(map.states.map(s => s.heading), ['Settled', 'Complete'])
 })
 
+test('waits for a pending link destination past the quiet-page timeout without clicking again', async t => {
+  let visits = 0
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html')
+    if (req.url === '/docs?format=partial') {
+      visits++
+      setTimeout(() => res.end('<h1>Docs</h1>'), 2450)
+      return
+    }
+    res.end(`<main><h1>Files</h1><a href="/docs">Docs</a></main>
+      <script>
+        document.querySelector('a').onclick = async e => {
+          e.preventDefault()
+          const doc = await fetch('/docs?format=partial')
+          history.pushState({}, '', '/docs')
+          document.querySelector('main').innerHTML = await doc.text()
+        }
+      </script>`)
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.close() })
+  const map = await scan('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+  assert.deepEqual(map.states.map(s => s.heading), ['Files', 'Docs'])
+  assert.equal(visits, 1)
+})
+
 test('keeps a client-side route and its deferred controls together during discovery and replay', async t => {
   const url = await fixture(t, `<main><h1>Files</h1><a href="/docs">Docs</a></main>
     <script>
@@ -292,6 +324,21 @@ test('keeps a client-side route and its deferred controls together during discov
   const trace = await replay(map, guide)
   assert.equal(trace.error, undefined)
   assert.deepEqual(trace.steps.map(s => s.match), [true, true, true])
+})
+
+test('recaptures the same page if finishing its animation changes controls after the initial wait', async t => {
+  const url = await fixture(t, `
+    <style>@keyframes reveal { from { opacity: .8 } to { opacity: 1 } } h1 { animation: reveal 20s }</style>
+    <main aria-busy="true"><h1>Loading settings</h1></main>
+    <script>
+      document.querySelector('h1').onanimationend = () => {
+        document.querySelector('main').innerHTML = '<h1>Settings</h1><button>Preferences</button>'
+        document.querySelector('main').removeAttribute('aria-busy')
+      }
+    </script>`)
+  const map = await scan(url, { maxDepth: 0 })
+  assert.equal(map.states[0].heading, 'Settings')
+  assert.equal(map.states[0].actions[0].name, 'Preferences')
 })
 
 test('waits for a delayed link without repeating the click or labeling the result after a sidebar', async t => {

@@ -167,14 +167,15 @@ export type Visit = {
   sameView: boolean
 }
 
-type PriorView = Pick<Visit['live'], 'key' | 'observation'> & { followingLink: boolean }
+type PriorView = Pick<Visit['live'], 'key' | 'observation'> & { destination?: string }
 
 async function readView(page: Page, origin: string, waitMs: number, inFlight: Set<Request>, options: BrowserOptions,
   before: PriorView | undefined, takeImage: (key: string) => boolean) {
   const until = Date.now() + waitMs + 2000
   const marker = before ? undefined : options.startText?.toLowerCase()
-  const routeDeadline = Date.now() + waitMs + 650
+  let routeDeadline: number | undefined
   let delay = waitMs
+  let captures = 0
   for (;;) {
     try {
       await page.waitForLoadState('domcontentloaded')
@@ -186,20 +187,34 @@ async function readView(page: Page, origin: string, waitMs: number, inFlight: Se
         !!expected && !document.body.innerText.replace(/\s+/g, ' ').toLowerCase().includes(expected), marker))) {
         await page.waitForTimeout(80)
       }
+      // A router may fetch the linked page with its own query parameters. Ignore unrelated background traffic here.
+      if (before?.destination) {
+        while ([...inFlight].some(request => {
+          const url = new URL(request.url())
+          return url.origin === origin && url.pathname === before.destination
+        })) {
+          if (Date.now() >= until + 4000) throw new Error('The linked page was still loading when observation ended.')
+          await page.waitForTimeout(80)
+        }
+      }
       if (options.storageState) await checkSession(page, origin, marker, !!options.traffic?.blockedPosts)
       else if (new URL(page.url()).origin !== origin) throw new Error('Navigation left the starting origin.')
       const live = await observe(page, options.forms, !!options.storageState)
       const sameView = live.key === before?.key
-      if (sameView && before.followingLink && Date.now() < until) continue
+      if (sameView && before.destination && Date.now() < until) continue
       // A client-side router may update history before replacing the previous view.
       const previous = before?.observation
       if (previous && previous.url.split('#')[0] !== live.observation.url.split('#')[0] && previous.bodyHash === live.observation.bodyHash &&
-          previous.heading === live.observation.heading && Date.now() < routeDeadline) continue
+          previous.heading === live.observation.heading) {
+        routeDeadline ??= Date.now() + 650
+        if (Date.now() < routeDeadline) continue
+      }
       if (!takeImage(live.key)) return { live, sameView }
       const image = await capture(page)
       const after = await observe(page, options.forms, !!options.storageState)
       if (live.shape === after.shape && live.observation.url === after.observation.url) return { live, sameView, image }
-      if (Date.now() >= until) throw new Error('The view changed while taking its screenshot. Increase the settle time.')
+      // Even if loading used the entire wait, allow a fresh capture of the settled page, never a second click.
+      if (++captures >= 3) throw new Error('The view changed while taking its screenshot. Increase the settle time.')
     } catch (error) {
       // Read the new document if a late redirect interrupted inspection. Never retry a click.
       if (Date.now() >= until || !/Execution context was destroyed|There is no document body/.test(String(error))) throw error
@@ -252,7 +267,8 @@ export async function walk(
     })
     const inFlight = new Set<Request>()
     page.on('request', request => {
-      if (['fetch', 'xhr', 'script'].includes(request.resourceType())) inFlight.add(request)
+      if (['fetch', 'xhr', 'script'].includes(request.resourceType()) || request.isNavigationRequest() && request.frame() === page.mainFrame())
+        inFlight.add(request)
     })
     page.on('requestfinished', request => inFlight.delete(request))
     page.on('requestfailed', request => inFlight.delete(request))
@@ -299,8 +315,9 @@ export async function walk(
           throw new Error('The path reached a different view. Refresh the map to explore it.')
       }
       const href = source.actions[target.index].href
-      const followingLink = !!href && href.split('#')[0] !== live.observation.url.slice(origin.length).split('#')[0]
-      beforeAction = { key: live.key, observation: live.observation, followingLink }
+      const destination = href && href.split('#')[0] !== live.observation.url.slice(origin.length).split('#')[0]
+        ? new URL(href, origin).pathname : undefined
+      beforeAction = { key: live.key, observation: live.observation, destination }
       await click(page, live.actions, source.actions, target, exact, options.forms, forms.arm).catch(error => {
         forms.check()
         throw error

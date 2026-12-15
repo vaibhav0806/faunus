@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, ArrowUpRight, Check, Copy, FolderOpen, ChevronDown, Globe, Monitor, Smartphone, SlidersHorizontal, LoaderCircle,
   Search, RefreshCw, Map as MapIcon, MousePointer2, ScanLine, History, Play, ShieldCheck, Share2, LockKeyhole } from 'lucide-react'
 import { countMap, defaults, fullDefaults, fullLimits, isLoopback, limits, minimumInterval, suggestedInterval, type Access, type MapInput, type Scope, type Snapshot, type Summary } from '../src/model.ts'
-import { date, exampleId, hosted, Modal, preview, request, sample } from './shared.tsx'
+import { date, hosted, isExample, Modal, preview, request, sample } from './shared.tsx'
 
 export type Start = (input: MapInput, previous?: string) => void
 const example = location.origin + '/example/'
@@ -263,7 +263,7 @@ export function Welcome({ start, pending, history, openMap, openFile, local }: {
         <div className="recent-list">
           {rows.map(([map, ...other]) => <button key={map.project} className="recent" onClick={() => openMap(map.id)} disabled={pending}>
             <img src={preview(map.id)} loading="lazy" alt=""/>
-            <span className="map-name"><strong>{map.authenticated && <LockKeyhole aria-label="Signed in"/>}{map.name}</strong><small title={map.url}>{map.id === exampleId && 'Example · '}{map.resumable && 'Paused · '}{map.guided && 'Guided · '}{map.url}</small></span>
+            <span className="map-name"><strong>{map.authenticated && <LockKeyhole aria-label="Signed in"/>}{map.name}</strong><small title={map.url}>{isExample(map.id) && 'Example · '}{map.resumable && 'Paused · '}{map.guided && 'Guided · '}{map.url}</small></span>
             {map.viewport && <span className="map-device">{map.viewport === 'mobile' ? <Smartphone/> : <Monitor/>}<span>{map.viewport}</span></span>}
             <span className="map-size">{map.count} {map.count === 1 ? 'state' : 'states'}</span>
             <span className="map-version"><History/>v{other.length + 1}</span>

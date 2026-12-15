@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, History, RefreshCw, Search, Share2, Sparkles, Trash2, X } from 'lucide-react'
 import { controlLabel, needsCli, pathLabels, titleOf, type Snapshot, type Step, type Summary } from '../src/model.ts'
 import { compareViews, groupNavigation } from '../src/compare.ts'
-import { caption, date, exampleId, hosted, loadMap, Modal, route, shot } from './shared.tsx'
+import { caption, date, hosted, isExample, loadMap, Modal, route, shot } from './shared.tsx'
 import type { Difference } from './Evidence.tsx'
 import { ReviewDialog } from './Review.tsx'
 
@@ -93,7 +93,7 @@ export function HistoryDialog({ history, active, openMap, remove, close }: {
             <span className="history-icon">{row.id === active ? <Check/> : <History/>}</span>
             <span><b>{row.name}</b><small>{date(row.createdAt)} · {row.authenticated ? 'Signed in · ' : row.guided ? 'Guided · ' : ''}{row.viewport && row.viewport + ' · '}{row.count} {row.count === 1 ? 'state' : 'states'} · v{history.slice(i).filter(m => m.project === row.project).length}</small></span>
           </button>
-          {hosted ? row.id !== exampleId && <button className="icon" title="Close file" aria-label={'Close file ' + row.name} onClick={() => remove(row.id)}><X/></button> :
+          {hosted ? !isExample(row.id) && <button className="icon" title="Close file" aria-label={'Close file ' + row.name} onClick={() => remove(row.id)}><X/></button> :
           <button className="icon" title="Delete snapshot" aria-label={'Delete snapshot of ' + row.name} onClick={() => setConfirm(row.id)}><Trash2/></button>}
         </>}
       </div>)}
@@ -102,10 +102,10 @@ export function HistoryDialog({ history, active, openMap, remove, close }: {
   </Modal>
 }
 
-export function Changes({ map, before, refresh, select, version, versions, summary, clear, focus, visible }: {
+export function Changes({ map, before, refresh, select, version, versions, summary, clear, focus, visible, openLatest }: {
   map: Snapshot; before?: Snapshot; refresh: () => void; select: (source: Snapshot, state: string) => void
   version: (id: string) => number; versions: Summary[]; summary: ReactNode; clear: () => void
-  visible: boolean; focus?: { id: string; path?: Step[]; step?: number }
+  visible: boolean; focus?: { id: string; path?: Step[]; step?: number }; openLatest: () => void
 }) {
   const [options, setOptions] = useState(false)
   const [baseline, setBaseline] = useState(before)
@@ -181,7 +181,10 @@ export function Changes({ map, before, refresh, select, version, versions, summa
   </label>
   if (!visible) return null
   if (!baseline || !diff) return <div className="waiting"><History/><h2>{map.previous ? 'Earlier snapshot unavailable' : 'First snapshot'}</h2>
-    {older.length > 0 ? picker : <>
+    {older.length > 0 ? picker : versions.length > 1 ? <>
+      <p>Open a later version to compare it with an earlier capture.</p>
+      <button className="primary" onClick={openLatest}>Open v{versions.length} comparison<ArrowRight/></button>
+    </> : <>
       <p>{hosted ? 'Open two map files from the same project, then select the newer run to compare them.' : needsCli(map) ? 'Refresh with the original CLI options to compare versions.' :
         'Refresh this map to compare the current app with this snapshot.'}</p>
       {!hosted && !needsCli(map) && <button className="primary" onClick={refresh}><RefreshCw/>Refresh map</button>}</>}

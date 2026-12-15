@@ -8,6 +8,8 @@
 
 [Open the GitHub example](https://faunus.0xvaibhav.com/workspace/). These are saved browser captures of Faunus’s public repository. Select **Clone with GitHub CLI** in the state index or the States view, then choose **View steps**. Use the arrow keys to step from the repository home page to **Code** to the CLI instructions. The captured field shows a command. Faunus never ran that command.
 
+[Compare the two recordings](https://faunus.0xvaibhav.com/workspace/#ef69e01a-19c/compare) from [a2eebd7](https://github.com/vaibhav0806/faunus/commit/a2eebd7) and [82d93a9](https://github.com/vaibhav0806/faunus/commit/82d93a9). Open **guide.md** to see the new web workspace instructions. A change can come from the repository, GitHub’s own interface or a time-dependent label. Compare the screenshots before drawing a conclusion.
+
 Choose **Coverage** to see what the guided scan included. Only selected controls were clicked. A skipped control may still lead to a working page. The [recorded verification demo](https://faunus.0xvaibhav.com/#sample) uses a separate React repository session.
 
 To review your own files, run Faunus locally and choose **Export map → Download with screenshots**. In the web workspace, choose **Open file** and select the exported `.map.json` file. Select two versions of the same project to use **Compare**. The viewer reads the files in the tab. Reloading clears imported maps, and sharing a URL alone won’t give another reviewer access to your files. For a self-contained handoff use **Share path** or **Share comparison**.

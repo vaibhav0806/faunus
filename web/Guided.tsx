@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Expand, LoaderCircle, LockKeyhole, MousePointer2, Search, Sparkles } from 'lucide-react'
 import { controlLabel, journeyMatches, pathLabels, titleOf, type Job, type Prompt, type Snapshot, type Suggestion } from '../src/model.ts'
-import { Modal, request, route, shot } from './shared.tsx'
+import { isExample, Modal, request, route, shot } from './shared.tsx'
 
 type Reply = (value: object) => void
 type Review = Extract<Prompt, { kind: 'review' }>
@@ -30,7 +30,7 @@ export function JourneySearch({ map, initial, model, close, inspect }: {
     <div className="setup">
       <p className="sub">Search across steps in {map.name}. Select a result to inspect its path without opening the app.</p>
       <label className="field">What do you want to do?
-        <input type="search" placeholder="Read the brief for Swell" autoFocus autoComplete="off" maxLength={160} disabled={busy}
+        <input type="search" placeholder={isExample(map.id) ? 'Clone with GitHub CLI' : 'Search by action or destination'} autoFocus autoComplete="off" maxLength={160} disabled={busy}
           value={goal} onChange={e => { setGoal(e.target.value); setMessage(''); setTerms([]) }}/>
       </label>
       {model && <div className="related"><button className="text-button" disabled={busy || !goal.trim()} onClick={expand}>

@@ -5,16 +5,23 @@ import { readArchive, type Archive } from './archive.ts'
 
 export const hosted = import.meta.env.MODE === 'hosted'
 const opened = new Map<string, Archive>()
-export let exampleId: string | undefined
+const examples = new Set<string>()
+
+export function isExample(id: string) {
+  return examples.has(id)
+}
 
 export async function loadExample() {
-  if (exampleId) return exampleId
-  const response = await fetch('/examples/github.json')
-  if (!response.ok) throw new Error('Could not open the GitHub example.')
-  const archive = readArchive(await response.json())
-  exampleId = archive.map.id
-  opened.set(exampleId, archive)
-  return exampleId
+  const runs = await Promise.all(['github', 'github-update'].map(async name => {
+    const response = await fetch('/examples/' + name + '.json')
+    if (!response.ok) throw new Error('Could not open the GitHub example.')
+    return readArchive(await response.json())
+  }))
+  for (const run of runs) {
+    examples.add(run.map.id)
+    opened.set(run.map.id, run)
+  }
+  return runs[1].map.id
 }
 
 export async function openFiles(files: File[]) {
@@ -25,7 +32,7 @@ export async function openFiles(files: File[]) {
     let value: unknown
     try { value = JSON.parse(content) } catch { throw new Error('Choose a valid Faunus map file.') }
     const archive = readArchive(value)
-    if (archive.map.id === exampleId) throw new Error('The GitHub example is already open.')
+    if (isExample(archive.map.id)) throw new Error('The GitHub example is already open.')
     maps.push(archive)
   }
   for (const archive of maps) opened.set(archive.map.id, archive)
@@ -45,7 +52,7 @@ export async function loadMap(id: string): Promise<Snapshot> {
 }
 
 export function forgetMap(id: string) {
-  if (id !== exampleId) opened.delete(id)
+  if (!isExample(id)) opened.delete(id)
 }
 
 export function preview(id: string, state = 's1') {

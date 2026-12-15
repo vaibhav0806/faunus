@@ -6,7 +6,7 @@ import { canPause, countMap, needsCli, pathInventory, type Job, type Replay, typ
 import '@xyflow/react/dist/style.css'
 import type { GraphMemory } from './Graph.tsx'
 import { MapDetails, StartPage } from './MapDetails.tsx'
-import { date, exampleId, forgetMap, frames, hosted, listMaps, loadExample, loadMap, Modal, openFiles, readAddress, request, stateAddress } from './shared.tsx'
+import { date, forgetMap, frames, hosted, isExample, listMaps, loadExample, loadMap, Modal, openFiles, readAddress, request, stateAddress } from './shared.tsx'
 import { FormFile, Guide, LocalSetup, readForms, Setup, Welcome, type Start } from './Setup.tsx'
 import { ExportDialog } from './Review.tsx'
 import { Inspector, PathBar, ReplayDialog } from './Inspector.tsx'
@@ -112,7 +112,7 @@ function App() {
       const list = await listMaps()
       const [mapId, section, encoded] = (target || '').split('/')
       const row = list.find(r => r.id === mapId)
-      const previous = row?.previous ? list.find(s => s.id === row.previous)
+      const previous = row?.previous ? list.find(s => s.id === row.previous && s.project === row.project)
         : row && list.slice(list.indexOf(row) + 1).find(s => s.project === row.project)
       const [active, prior] = await Promise.all([
         row && loadMap(row.id),
@@ -123,20 +123,21 @@ function App() {
       setSnapshot(active)
       setBefore(prior)
       setQuery('')
-      setView(mode || (active?.states.length === 1 ? 'Map' : homeView()))
+      const compare = section === 'compare'
+      setView(mode || (compare ? 'Changes' : active?.states.length === 1 ? 'Map' : homeView()))
       setComparisonSelection(undefined)
       setMinimized(false)
       canvas.current = {}
       const openDetails = active && section === 'details'
       setDialog(openDetails ? 'info' : undefined)
-      const state = active && section && !openDetails ? readAddress(active, section, encoded) : undefined
+      const state = active && section && !openDetails && !compare ? readAddress(active, section, encoded) : undefined
       if (state) select(state.id, state.path)
       else { setMapSelection(undefined); setTrace(undefined) }
       if (target && !active) {
         window.history.replaceState(null, '', location.pathname)
         setNotice(hosted ? 'Reopen the map file to review this run.' : 'That map is no longer available.')
       } else {
-        if (section && !state && !openDetails) setNotice('That path doesn’t match the saved map.')
+        if (section && !state && !openDetails && !compare) setNotice('That path doesn’t match the saved map.')
         const hash = active ? '#' + active.id : ''
         if (location.hash.split('/')[0] !== hash) window.history.pushState(null, '', location.pathname + hash)
       }
@@ -149,9 +150,9 @@ function App() {
     if (!map || mapping) return
     const root = '#' + map.id
     const address = dialog === 'info' ? root + '/details' :
-      inspecting && selected && map === inspected ? stateAddress(map, selected) : root
+      view === 'Changes' ? root + '/compare' : inspecting && selected && map === inspected ? stateAddress(map, selected) : root
     if (location.hash !== address) window.history.replaceState(null, '', address)
-  }, [map, inspected, inspecting, selected, dialog, mapping])
+  }, [map, inspected, inspecting, selected, dialog, mapping, view])
 
   useEffect(() => {
     const openAddress = () => {
@@ -160,7 +161,7 @@ function App() {
     }
     window.addEventListener('hashchange', openAddress)
     if (hosted) {
-      void loadExample().then(() => {
+      void loadExample().then(exampleId => {
         if (!location.hash) window.history.replaceState(null, '', '#' + exampleId)
         openAddress()
       }).catch(e => { onError(e); openAddress() })
@@ -338,7 +339,7 @@ function App() {
       {!map && <span className="where">Workspace</span>}
       {map && <div className="project-slot">
         <button className="project" title="Saved maps and versions" onClick={() => setDialog('history')} disabled={busy}>
-          <strong>{map.name}</strong>{!mapping && <><ChevronDown/><span>{hosted && map.id === exampleId ? 'Example' : 'v' + version(map.id)}</span></>}
+          <strong>{map.name}</strong>{!mapping && <><ChevronDown/><span>{isExample(map.id) && <span className="example-label">Example · </span>}v{version(map.id)}</span></>}
         </button>
       </div>}
       {tabs}
@@ -351,9 +352,11 @@ function App() {
             void importMaps(Array.from(e.target.files || []))
             e.target.value = ''
           }}/>
-          <button className="secondary refresh" onClick={() => filePicker.current?.click()} title="Open a map with screenshots" aria-label="Open map file" disabled={busy}>
-            <FolderOpen/><span>Open file</span></button>
-          <button className="primary local-link" onClick={() => setDialog('local')}><span>Scan locally</span><ArrowUpRight/></button>
+          {map && <>
+            <button className="secondary refresh" onClick={() => filePicker.current?.click()} title="Open a map with screenshots" aria-label="Open map file" disabled={busy}>
+              <FolderOpen/><span>Open file</span></button>
+            <button className="primary local-link" onClick={() => setDialog('local')}><span>Scan locally</span><ArrowUpRight/></button>
+          </>}
         </> : mapping ? <>
           {map && canPause(map) && <button className="secondary" onClick={pause} disabled={job.pausing}>
             <Pause/>{job.pausing ? 'Pausing…' : 'Pause'}</button>}
@@ -404,7 +407,7 @@ function App() {
                 view === 'States' && <StateList map={map} select={inspect} active={selected?.id} summary={summary} query={query} setQuery={setQuery} journey={journey}/>}
               {!mapping && <div className="review-work" hidden={view !== 'Changes'}>
                 <Changes key={map.id + versions.length} map={map} before={before} refresh={refresh} versions={versions} version={version} summary={summary}
-                  visible={view === 'Changes'} focus={view === 'Changes' ? mapSelection : undefined}
+                  visible={view === 'Changes'} focus={view === 'Changes' ? mapSelection : undefined} openLatest={() => show(versions[0].id, 'Changes')}
                   select={(source, state) => select(state, undefined, source)} clear={() => setComparisonSelection(undefined)}/>
               </div>}
             </main>
