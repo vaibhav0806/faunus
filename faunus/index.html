@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Faunus — Browser verification for AI-generated code</title>
+    <meta
+      name="description"
+      content="Review what AI-generated code does in the browser. Follow a user journey, compare two runs, and share the exact step where behavior changed."
+    />
+    <link rel="canonical" href="https://faunus.0xvaibhav.com/" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="application-name" content="Faunus" />
+    <meta name="apple-mobile-web-app-title" content="Faunus" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta property="og:site_name" content="Faunus" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Faunus — Verify what your agents ship." />
+    <meta
+      property="og:description"
+      content="Review what AI-generated code does in the browser. Follow a user journey, compare two runs, and share the exact step where behavior changed."
+    />
+    <meta property="og:url" content="https://faunus.0xvaibhav.com/" />
+    <meta property="og:image" content="https://faunus.0xvaibhav.com/faunus-social.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Faunus. Verify what your agents ship. A cobalt stag stands above a mountain forest."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Faunus — Verify what your agents ship." />
+    <meta
+      name="twitter:description"
+      content="Review what AI-generated code does in the browser. Follow a user journey, compare two runs, and share the exact step where behavior changed."
+    />
+    <meta name="twitter:image" content="https://faunus.0xvaibhav.com/faunus-social.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Faunus. Verify what your agents ship. A cobalt stag stands above a mountain forest."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Faunus",
+        "url": "https://faunus.0xvaibhav.com/",
+        "inLanguage": "en"
+      }
+    </script>
+    <link rel="preload" href="./media/funnel.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <div id="desk" class="font0">
+      <div id="out">
+        <div class="mock landing">
+          <div class="toplock">
+            <header class="mast stage">
+              <button class="logo" data-go="site" aria-label="Faunus home">
+                <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" class="leaf">
+                  <path d="M3 19V11L10 4H30L23 11H11Z" />
+                  <path d="M3 30V22L11 14H22L15 21H11Z" /></svg
+                >Faunus
+              </button>
+              <nav aria-label="Sections">
+                <i class="runner" aria-hidden="true"></i><button data-jump="example">Product</button
+                ><button data-jump="how">How it works</button><button data-jump="qa">FAQ</button>
+              </nav>
+              <div class="rightbar">
+                <button class="round" data-night="1" aria-label="Switch to dark mode">
+                  <svg class="i ic-moon" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M17.9 12.5a8 8 0 0 1-10.4-10 8 8 0 1 0 10.4 10Z" />
+                  </svg></button
+                ><button class="blackgo" data-enter="session">
+                  Open workspace
+                  <i class="key" aria-hidden="true"
+                    ><svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M5 15 15 5M5.5 5H15v9.5" /></svg
+                  ></i></button
+                ><button class="round menu" aria-label="Menu" data-menu aria-expanded="false" aria-controls="pnav">
+                  <span class="bars" aria-hidden="true"><i></i><i></i></span>
+                </button>
+              </div>
+              <nav id="pnav" hidden>
+                <button data-jump="example">Product</button><button data-jump="how">How it works</button
+                ><button data-jump="qa">FAQ</button
+                ><button data-enter="session">
+                  Open workspace
+                  <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M5 15 15 5M5.5 5H15v9.5" />
+                  </svg>
+                </button>
+              </nav>
+            </header>
+            <b class="reading" aria-hidden="true"></b>
+          </div>
+          <main>
+            <section class="field">
+              <div class="terrain" aria-hidden="true">
+                <canvas data-ridge="0"></canvas><canvas data-ridge="1"></canvas><canvas data-ridge="2"></canvas>
+              </div>
+              <div class="stage headline">
+                <div class="tagline">
+                  <h1>Verify what <br />your agents <em>ship.</em></h1>
+                  <p>Faunus checks user journeys in a real browser and shows you the exact step that changed.</p>
+                  <div class="actions">
+                    <button class="go" data-journey="cli" data-view="checks">
+                      Explore a sample run
+                      <i class="key" aria-hidden="true"
+                        ><svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
+                          <path d="M3 10h14m-6-6 6 6-6 6" /></svg
+                      ></i></button
+                    ><button data-jump="example" class="downlink">
+                      See the flow
+                      <span class="scrollcue" aria-hidden="true"
+                        ><svg class="i ic-down" viewBox="0 0 20 20" aria-hidden="true">
+                          <path d="M10 3v14m-6-6 6 6 6-6" /></svg
+                      ></span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="wilderness" aria-hidden="true">
+                <div class="airscreen"><canvas class="air"></canvas></div>
+                <div class="hart">
+                  <img
+                    src="./media/ridge.webp"
+                    width="1536"
+                    height="1024"
+                    alt=""
+                    fetchpriority="high"
+                    draggable="false"
+                  />
+                </div>
+              </div>
+            </section>
+            <section id="example" class="walk" aria-label="Recorded workspace tour">
+              <div class="pin">
+                <div class="display">
+                  <button
+                    class="promo"
+                    data-journey="cli"
+                    data-view="map"
+                    aria-label="Open the recorded flow map in the workspace"
+                  >
+                    <picture aria-hidden="true">
+                      <source
+                        media="(max-width:600px) and (prefers-color-scheme: dark)"
+                        srcset="./media/mobilemap1.webp" />
+                      <source media="(prefers-color-scheme: dark)" srcset="./media/desktopmap1.webp" />
+                      <source media="(max-width:600px)" srcset="./media/mobilemap0.webp" />
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        alt="Six GitHub screens connected by the actions that led to them"
+                        src="./media/desktopmap0.webp"
+                        width="1218"
+                        height="720"
+                        draggable="false" /></picture
+                    ><picture aria-hidden="true">
+                      <source
+                        media="(max-width:600px) and (prefers-color-scheme: dark)"
+                        srcset="./media/mobilechecks1.webp" />
+                      <source media="(prefers-color-scheme: dark)" srcset="./media/desktopchecks1.webp" />
+                      <source media="(max-width:600px)" srcset="./media/mobilechecks0.webp" />
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        fetchpriority="low"
+                        alt="GitHub CLI shows the expected clone command"
+                        src="./media/desktopchecks0.webp"
+                        width="1218"
+                        height="720"
+                        draggable="false" /></picture
+                    ><picture aria-hidden="true">
+                      <source
+                        media="(max-width:600px) and (prefers-color-scheme: dark)"
+                        srcset="./media/mobilecompare1.webp" />
+                      <source media="(prefers-color-scheme: dark)" srcset="./media/desktopcompare1.webp" />
+                      <source media="(max-width:600px)" srcset="./media/mobilecompare0.webp" />
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        fetchpriority="low"
+                        alt="The issue badge reads Not planned in both runs"
+                        src="./media/desktopcompare0.webp"
+                        width="1218"
+                        height="720"
+                        draggable="false"
+                    /></picture>
+                    <span aria-hidden="true" class="scopeglass"><canvas></canvas><i></i><i></i><i></i><i></i></span>
+                    <span class="peek" aria-hidden="true"
+                      >Open <span>flow map</span
+                      ><svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M5 15 15 5M5.5 5H15v9.5" /></svg
+                    ></span>
+                  </button>
+                  <div class="sweep" aria-hidden="true"></div>
+                </div>
+                <div class="figurecaption">
+                  <span class="repolabel"
+                    ><svg
+                      class="gh"
+                      aria-hidden="true"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 32 32"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <path
+                        fill-rule="evenodd"
+                        clip-rule="evenodd"
+                        d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
+                        fill="currentColor"
+                      />
+                    </svg>
+                    <span>react/react</span><i></i> Recorded<span class="forwide"> in Chromium</span></span
+                  >
+                  <div class="chapters" role="group" aria-label="Workspace views">
+                    <button class="chapter" aria-label="Show Flow map" data-chapter="0" aria-pressed="true">
+                      <svg class="i ic-graph" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M7.2 2.5h5.6v4.8H7.2zM2 12.4h5.6v4.8H2zM12.4 12.4H18v4.8h-5.6zM10 7.3V10m-5.2 2.4v-1A1.4 1.4 0 0 1 6.2 10h7.6a1.4 1.4 0 0 1 1.4 1.4v1"
+                        /></svg
+                      >Map</button
+                    ><button class="chapter" aria-label="Show CLI check" data-chapter="1" aria-pressed="false">
+                      <svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
+                      >Check</button
+                    ><button class="chapter" aria-label="Compare runs" data-chapter="2" aria-pressed="false">
+                      <svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M5.5 15.5v-9m0 0a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5Zm9 7v-6q0-3-3-3H10m2.4-2.1L10 4.5l2.4 2.2m2.1 11.3a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 1 1 0 4.5ZM3 13l2.5 2.5L8 13"
+                        /></svg
+                      >Compare
+                    </button>
+                    <i class="sled" aria-hidden="true"></i>
+                  </div>
+                  <button class="viewopen" data-journey="cli" data-view="map">
+                    <span>Explore map</span>
+                    <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M5 15 15 5M5.5 5H15v9.5" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section class="story stage" id="how">
+              <div class="storyrow">
+                <div class="storycopy" data-reveal>
+                  <div class="flag"><span>01</span>Browser checks</div>
+                  <h2>What happened<br />after the click?</h2>
+                  <p>
+                    When you choose GitHub CLI, the clone URL should turn into a command. Faunus checks the text in
+                    the field after the click.
+                  </p>
+                  <button class="textgo" data-journey="cli" data-view="checks">
+                    Inspect this check
+                    <svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14m-6-6 6 6-6 6" />
+                    </svg>
+                  </button>
+                </div>
+                <div class="plate detailcli" data-reveal>
+                  <div
+                    class="repocrop"
+                    role="img"
+                    aria-label="Illustration of the GitHub clone menu. Switching from HTTPS to GitHub CLI replaces https://github.com/react/react.git with gh repo clone react/react."
+                  >
+                    <div class="clone-head">
+                      <svg class="repo-icon" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M3 3.5H17Q18 3.5 18 4.5V15.5Q18 16.5 17 16.5H3Q2 16.5 2 15.5V4.5Q2 3.5 3 3.5ZM5.7 7.2 8.4 10 5.7 12.8M10.4 12.8h3.7"
+                        /></svg
+                      >Clone
+                      <svg class="repo-icon" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM7.8 7.7a2.3 2.3 0 1 1 3.3 2.1Q10 10.4 10 11.7M10 14v.1"
+                        />
+                      </svg>
+                    </div>
+                    <div class="clone-tabs"><span>HTTPS</span><span>GitHub CLI</span></div>
+                    <div class="clone-line">
+                      <div class="command-box">
+                        <code
+                          ><span>gh repo clone react/react</span
+                          ><span>https://github.com/react/react.git</span></code
+                        >
+                        <div class="lens"><i></i><i></i><i></i><i></i></div>
+                      </div>
+                      <svg class="repo-icon" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M8 2.4h8q1.5 0 1.5 1.5V12q0 1.5-1.5 1.5H8q-1.5 0-1.5-1.5V3.9Q6.5 2.4 8 2.4ZM3.6 6.5q-1.3 0-1.3 1.3V16q0 1.5 1.5 1.5H12q1.4 0 1.4-1.4"
+                        />
+                      </svg>
+                    </div>
+                    <div class="clone-tip">
+                      <span>Work fast with our official CLI. <u>Learn more</u></span
+                      ><span>Use Git or checkout with SVN<small> using the web URL</small>.</span>
+                    </div>
+                    <div class="clone-options">
+                      <div>
+                        <svg
+                          class="gh"
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 32 32"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                        >
+                          <path
+                            fill-rule="evenodd"
+                            clip-rule="evenodd"
+                            d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
+                            fill="currentColor"
+                          /></svg
+                        >Open in GitHub Copilot app
+                      </div>
+                      <div>
+                        <svg
+                          class="gh"
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 32 32"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                        >
+                          <path
+                            fill-rule="evenodd"
+                            clip-rule="evenodd"
+                            d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
+                            fill="currentColor"
+                          /></svg
+                        >Open with GitHub Desktop
+                      </div>
+                      <div>
+                        <svg class="repo-icon" viewBox="0 0 20 20" aria-hidden="true">
+                          <path
+                            d="M4 1.9h8l4.2 4.2V17q0 1.2-1.2 1.2H4q-1.2 0-1.2-1.2V3Q2.8 1.9 4 1.9ZM11.7 2v4.4h4.4M6.8 2.4v1.2M8.5 5v1M6.8 7.4v1M8.5 9.8v1M6.2 12.7h2.9v2.6H6.2Z"
+                          /></svg
+                        >Download ZIP
+                      </div>
+                    </div>
+                    <i class="hand" aria-hidden="true"
+                      ><svg class="i ic-pointer" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="m3 2 5 15 2.3-6.5L17 8 3 2Zm8 9 6 6" /></svg
+                    ></i>
+                  </div>
+                  <div class="readout">
+                    <span class="status good"
+                      ><svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
+                      >Matched</span
+                    ><span>gh repo clone react/react</span>
+                  </div>
+                </div>
+              </div>
+              <div class="storyrow flipped">
+                <div class="storycopy" data-reveal>
+                  <div class="flag"><span>02</span>Run comparison</div>
+                  <h2>Is it a regression?</h2>
+                  <p>
+                    The check expected “Closed”. Both runs showed “Not planned”, GitHub’s reason for closing the
+                    issue. The mismatch was already there.
+                  </p>
+                  <button class="textgo" data-journey="issue" data-view="compare">
+                    Compare both runs
+                    <svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14m-6-6 6 6-6 6" />
+                    </svg>
+                  </button>
+                </div>
+                <div data-reveal class="plate sheet">
+                  <div class="comparison">
+                    <div class="metricname">
+                      <svg
+                        class="gh"
+                        aria-hidden="true"
+                        width="18"
+                        height="18"
+                        viewBox="0 0 32 32"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          fill-rule="evenodd"
+                          clip-rule="evenodd"
+                          d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
+                          fill="currentColor"
+                        /></svg
+                      ><b>react/react</b><span>#38741</span
+                      ><svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
+                        <path
+                          d="M5.5 15.5v-9m0 0a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5Zm9 7v-6q0-3-3-3H10m2.4-2.1L10 4.5l2.4 2.2m2.1 11.3a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 1 1 0 4.5ZM3 13l2.5 2.5L8 13"
+                        />
+                      </svg>
+                    </div>
+                    <section class="metricarea">
+                      <div class="ideal">
+                        <div>Expected badge</div>
+                        <code>Closed</code>
+                      </div>
+                      <svg role="presentation" viewBox="0 0 134 150" preserveAspectRatio="none">
+                        <path
+                          d="M0 75H45Q67 75 67 53V37Q67 15 89 15H134 M45 75Q67 75 67 97V113Q67 135 89 135H134"
+                        />
+                        <circle cx="67" cy="75" r="4" />
+                      </svg>
+                      <div class="recordpair">
+                        <div>
+                          <span>Run 01</span
+                          ><strong class="minibadge"><i aria-hidden="true"></i>Not planned</strong>
+                        </div>
+                        <div>
+                          <span>Run 02</span
+                          ><strong class="minibadge"><i aria-hidden="true"></i>Not planned</strong>
+                        </div>
+                      </div>
+                    </section>
+                    <div class="summaryline">
+                      <svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" />
+                      </svg>
+                      Same badge in both runs
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="handoff">
+              <canvas class="contours" aria-hidden="true"></canvas>
+              <div class="stage storyrow">
+                <div class="storycopy" data-reveal>
+                  <div class="flag"><span>03</span>Handoff</div>
+                  <h2>Give your agent<br />the steps.</h2>
+                  <p>
+                    Copy the path, the expected result and what the browser saw. A teammate or coding agent can
+                    follow the same steps.
+                  </p>
+                  <button class="copyline" data-copy-run>
+                    <i class="key" aria-hidden="true"
+                      ><svg class="i ic-copy" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M7 7h10v10H7ZM3 13V3h10" /></svg></i
+                    ><span aria-live="polite">Copy the report</span>
+                  </button>
+                </div>
+                <div class="paper" data-reveal>
+                  <div class="filehead">
+                    <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true" class="leaf">
+                      <path d="M3 19V11L10 4H30L23 11H11Z" />
+                      <path d="M3 30V22L11 14H22L15 21H11Z" /></svg
+                    ><b>Faunus</b><span>/</span>Run 02<span class="token"
+                      ><svg class="i ic-warn" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M10 17.8a7.8 7.8 0 1 1 0-15.6 7.8 7.8 0 1 1 0 15.6ZM10 6v4.5m0 3v.1" />
+                      </svg>
+                      Needs review</span
+                    >
+                  </div>
+                  <div class="filebody">
+                    <div class="filename">
+                      <svg
+                        class="gh"
+                        aria-hidden="true"
+                        width="18"
+                        height="18"
+                        viewBox="0 0 32 32"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          fill-rule="evenodd"
+                          clip-rule="evenodd"
+                          d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
+                          fill="currentColor"
+                        />
+                      </svg>
+                      react/react <span>Issue #38741</span>
+                    </div>
+                    <ol class="runlines">
+                      <li style="--order: 0"><span>01</span>Open the repository</li>
+                      <li style="--order: 1"><span>02</span>Go to Issues</li>
+                      <li style="--order: 2"><span>03</span>Filter by Closed</li>
+                      <li style="--order: 3"><span>04</span>Open #38741</li>
+                    </ol>
+                    <div class="patch">
+                      <div><span>Expected</span>Closed</div>
+                      <div><span>Observed</span><strong>Not planned</strong></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section id="qa" class="stage qs">
+              <h2>Questions</h2>
+              <div class="questions">
+                <details class="faqrow">
+                  <summary>
+                    What does Faunus verify?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    A check compares an expected result with something the browser can observe. For example, the
+                    clone check reads the displayed command. It doesn’t execute it or claim that cloning succeeded.
+                  </p>
+                </details>
+                <details class="faqrow">
+                  <summary>
+                    Where does the flow map fit in?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    The map connects captured screens with the clicks that led to them. Open a screen to see the
+                    steps, replay the path and inspect the result. A map only covers the paths the browser explored.
+                  </p>
+                </details>
+                <details class="faqrow">
+                  <summary>
+                    Is this a live GitHub session?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    The sample replays two signed-out Chromium sessions on the public React repository. A separate
+                    browser script recorded the screenshots and field values. Replay uses those recordings and never
+                    signs you into GitHub.
+                  </p>
+                </details>
+                <details class="faqrow">
+                  <summary>
+                    Can I change what a check expects?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    Yes. Open a check in the workspace and choose Edit expectation. Your edit previews the
+                    comparison across both runs. The recorded verdict stays visible, and reloading clears your edit.
+                  </p>
+                </details>
+                <details class="faqrow">
+                  <summary>
+                    What can I share with a coding agent?<svg
+                      class="i ic-plus"
+                      viewBox="0 0 20 20"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 10h14M10 3v14" />
+                    </svg>
+                  </summary>
+                  <p>
+                    Open Share in the workspace to copy the selected check, its steps, the page URL and the expected
+                    and observed values. Review the text before pasting it into an agent or pull request.
+                  </p>
+                </details>
+              </div>
+            </section>
+          </main>
+          <footer id="footer" class="outro landingfoot" role="contentinfo" aria-label="Faunus" data-reveal>
+            <div class="stage signoff">
+              <div class="lastcall">
+                <h2>See the evidence.</h2>
+                <button class="go" data-journey="cli" data-view="checks">
+                  Open the sample run
+                  <i class="key" aria-hidden="true"
+                    ><svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M3 10h14m-6-6 6 6-6 6" /></svg
+                  ></i>
+                </button>
+              </div>
+              <nav aria-label="Product">
+                <h3>Product</h3>
+                <button data-jump="example">Overview</button>
+                <button data-jump="how">How it works</button>
+                <button data-jump="qa">Questions</button>
+              </nav>
+              <nav aria-label="GitHub example">
+                <h3>GitHub example</h3>
+                <button data-journey="cli" data-view="map">
+                  <svg class="i ic-graph" viewBox="0 0 20 20" aria-hidden="true">
+                    <path
+                      d="M7.2 2.5h5.6v4.8H7.2zM2 12.4h5.6v4.8H2zM12.4 12.4H18v4.8h-5.6zM10 7.3V10m-5.2 2.4v-1A1.4 1.4 0 0 1 6.2 10h7.6a1.4 1.4 0 0 1 1.4 1.4v1"
+                    /></svg
+                  >Flow map
+                </button>
+                <button data-journey="issue" data-view="checks" aria-label="Badge check for a closed GitHub issue">
+                  <svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
+                  >Badge check
+                </button>
+                <button data-journey="issue" data-view="compare">
+                  <svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
+                    <path
+                      d="M5.5 15.5v-9m0 0a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5Zm9 7v-6q0-3-3-3H10m2.4-2.1L10 4.5l2.4 2.2m2.1 11.3a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 1 1 0 4.5ZM3 13l2.5 2.5L8 13"
+                    /></svg
+                  >Compare runs
+                </button>
+              </nav>
+              <div class="colophon">
+                <a
+                  class="typecredit"
+                  href="https://github.com/Dicotype/Funnel"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  ><span aria-hidden="true">Aa</span>Set in Funnel Display
+                  <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M5 15 15 5M5.5 5H15v9.5" /></svg></a
+                ><button data-jump="desk" class="to-top">
+                  Back to top
+                  <svg class="i ic-up" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M10 17V3m-6 6 6-6 6 6" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="lake" aria-label="Skip a stone across the lake">
+              <canvas aria-hidden="true"></canvas>
+            </button>
+            <span id="lake-status" class="sr-only" role="status"></span>
+          </footer>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

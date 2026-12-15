@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://faunus.0xvaibhav.com/sitemap.xml

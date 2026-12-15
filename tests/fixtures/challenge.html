@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace settings</title>
+  <style>
+    body { max-width: 38rem; margin: 8vh auto; padding: 1rem; font: 16px/1.5 system-ui; color: #223446 }
+    time { float: right; font-variant-numeric: tabular-nums }
+    button, summary { font: inherit; cursor: pointer }
+    button { padding: .4rem .8rem; border: 1px solid #aac; background: white; border-radius: .4rem }
+    [aria-selected="true"] { color: white; background: #284779 }
+    section { padding-block: 1rem }
+    dialog { border: 1px solid #aac; padding: 2rem; border-radius: .6rem }
+    dialog::backdrop { background: #14283855 }
+    form { margin-top: 2rem }
+    [type="submit"] { color: #a3142c }
+  </style>
+</head>
+<body>
+  <time aria-label="UTC time"></time>
+  <h1>Workspace settings</h1>
+  <div role="tablist" aria-label="Settings">
+    <button role="tab" id="profile" aria-controls="personal" aria-selected="true">Profile</button>
+    <button role="tab" id="alerts" aria-controls="messages" aria-selected="false">Alerts</button>
+    <button role="tab" id="privacy" aria-controls="access" aria-selected="false">Privacy</button>
+  </div>
+  <section role="tabpanel" id="personal" aria-labelledby="profile">
+    <h2>Personal information</h2>
+    <p>Riley Nguyen · Owner</p>
+    <button id="members">View team</button>
+  </section>
+  <section role="tabpanel" id="messages" aria-labelledby="alerts" hidden>
+    <h2>Notifications</h2>
+    <details>
+      <summary>Delivery schedule</summary>
+      <p>Weekdays at 09:00 UTC</p>
+    </details>
+  </section>
+  <section role="tabpanel" id="access" aria-labelledby="privacy" hidden>
+    <h2>Account access</h2>
+    <button id="back">Back to profile</button>
+    <button id="activity" hidden>See activity</button>
+    <form><button type="submit">Delete account</button></form>
+  </section>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <p></p>
+    <button>Close</button>
+  </dialog>
+  <script>
+    const get = id => document.getElementById(id);
+    const tabs = document.querySelectorAll('[role="tab"]');
+    const dialog = document.querySelector('dialog');
+    const clock = document.querySelector('time');
+
+    function tick() {
+      clock.textContent = new Date().toISOString().slice(11, 19);
+    }
+    tick();
+    setInterval(tick, 1000);
+
+    for (const tab of tabs) {
+      tab.onclick = () => {
+        if (tab.getAttribute('aria-selected') === 'true') return;
+        document.querySelector('details').open = false;
+        for (const other of tabs) {
+          other.setAttribute('aria-selected', String(other === tab));
+          get(other.getAttribute('aria-controls')).hidden = other !== tab;
+        }
+      };
+    }
+    get('back').onclick = () => get('profile').click();
+    function show(title, content) {
+      get('dialog-title').textContent = title;
+      dialog.querySelector('p').textContent = content;
+      dialog.showModal();
+    }
+    get('members').onclick = () => show('Team members', 'Riley Nguyen and Kai Lee');
+    dialog.querySelector('button').onclick = () => dialog.close();
+    if (new URLSearchParams(location.search).get('v') === '2') {
+      get('members').textContent = 'Show members';
+      get('activity').hidden = false;
+      get('activity').onclick = () => show('Recent activity', 'Last sign-in from this device');
+    }
+    document.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      document.body.textContent = 'Unexpected delete submission';
+    };
+  </script>
+</body>
+</html>

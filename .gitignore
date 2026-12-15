@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.statewalk/
+*.tsbuildinfo
+.DS_Store
+.env*
+playwright-report/
+test-results/
+.faunus/
+playwright/.auth/
+storage-state*.json
+*.zip
+statewalk-field-*
+verification-engineering.md
+faunus/compose.yaml

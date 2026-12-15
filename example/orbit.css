@@ -1,0 +1,91 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f7f8f9;
+  color: #192321;
+  font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.shell { width: min(1080px, 89%); margin: auto; }
+header { background: white; border-bottom: 1px solid #e2e6e5; }
+header .shell, .brand, nav, .heading, .row, [role="tablist"] {
+  display: flex;
+  align-items: center;
+}
+header .shell { min-height: 74px; gap: 58px; }
+.brand { gap: 8px; font-size: 25px; font-weight: 700; letter-spacing: -1.25px; }
+nav, [role="tablist"] { gap: 27px; color: #606b68; font-size: 15px; font-weight: 500; }
+nav { align-self: stretch; }
+nav > *, [role="tab"] { display: flex; align-items: center; height: 100%; border-bottom: 2px solid transparent; }
+nav [aria-current], [aria-selected="true"] { color: #192321; border-color: currentColor; }
+.studio { margin-left: auto; font-size: 14px; font-weight: 500; }
+main.shell { padding: 46px 0 72px; }
+h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.2; }
+h1 { font-size: clamp(32px, 4vw, 46px); letter-spacing: -.055em; }
+h2 { font-size: 23px; letter-spacing: -.036em; }
+h3 { font-size: 17px; }
+p, .meta, .row { color: #606b68; }
+.heading { justify-content: space-between; gap: 12px; }
+a { color: inherit; text-decoration: none; }
+button { background: transparent; padding: 0; border: 0; color: inherit; font: inherit; cursor: pointer; }
+a:focus-visible, button:focus-visible { outline: 3px solid #233aae; outline-offset: 4px; }
+nav a:hover, [role="tab"]:hover { color: #233aae; }
+.button {
+  display: inline-block;
+  border: 1px solid #d3dbd8;
+  border-radius: 8px;
+  color: #192321;
+  background: white;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 9px 16px;
+}
+.button:hover { background: #ebefee; }
+.primary { background: #192321; border-color: #192321; color: white; }
+.primary:hover { background: #344541; }
+.grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 32px; }
+.card, .detail-grid .cover { overflow: hidden; border-radius: 15px; }
+.card { border: 1px solid #dfe3e2; background: white; }
+.card:hover { border-color: #929e99; }
+.cover { width: 100%; display: block; }
+.caption { padding: 20px 23px 22px; }
+.status { padding: 4px 10px; border-radius: 20px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.swell { background: #e8efce; color: #425714; }
+.forma { background: #fce6dc; color: #923614; }
+.meta { margin-top: 5px; font-size: 14px; }
+section { margin-top: 40px; }
+section h2, [role="tabpanel"] h2 { margin-bottom: 19px; }
+.row { min-height: 60px; gap: 28px; border-top: 1px solid #dfe3e2; font-size: 15px; }
+.row:last-child { border-bottom: 1px solid #dfe3e2; }
+.row strong { font-weight: 500; color: #192321; }
+.row span:last-child { margin-left: auto; }
+.person { min-height: 89px; font-size: 17px; gap: 16px; }
+.avatar, .mark { display: grid; place-items: center; width: 45px; height: 45px; border-radius: 50%; font-size: 15px; color: #192321; }
+.mark { width: 21px; height: 21px; border: 1px solid #a8b6b2; }
+.done { background: #233aae; border-color: #233aae; color: white; }
+.empty { text-align: center; background: white; padding: 80px 20px; border-radius: 14px; }
+.empty h2 { margin: 18px 0 5px; }
+.empty p { margin: 6px auto 24px; }
+[role="tablist"] { margin: 22px 0 32px; height: 46px; border-bottom: 1px solid #dfe3e2; }
+.detail-grid { align-items: center; gap: 5%; grid-template-columns: 1.2fr 1fr; }
+.lead { font-size: clamp(20px, 2.1vw, 28px); letter-spacing: -.035em; color: #192321; line-height: 1.3; margin: 0; }
+.detail-grid button { margin-top: 10px; }
+dialog { padding: 32px; border: 0; color: inherit; border-radius: 16px; width: min(480px, 90vw); box-shadow: 0 24px 80px #111c1d30; }
+dialog::backdrop { background: #111c1d70; }
+dialog p { margin: 12px 0 24px; }
+@media (max-width: 740px) {
+  .grid, .detail-grid { grid-template-columns: 1fr; gap: 22px; }
+  .studio { display: none; }
+  header .shell { justify-content: space-between; gap: 12px; min-height: 62px; }
+  .brand { font-size: 21px; gap: 4px; }
+  .brand svg { width: 25px; }
+  nav { font-size: 14px; gap: 15px; }
+  main.shell { padding-top: 32px; }
+  .caption { padding: 16px; }
+  .row { gap: 13px; font-size: 14px; padding: 11px 0; }
+  .row time, .mark, .avatar { flex-shrink: 0; }
+  .row span:last-child { text-align: right; }
+  .person strong { white-space: nowrap; }
+  .detail-grid { gap: 24px; }
+  h2 { font-size: 21px; }
+}
