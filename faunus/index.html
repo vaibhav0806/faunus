@@ -79,7 +79,7 @@
                   <svg class="i ic-moon" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M17.9 12.5a8 8 0 0 1-10.4-10 8 8 0 1 0 10.4 10Z" />
                   </svg></button
-                ><a class="blackgo" href="/workspace/">
+                ><a class="blackgo" href="/workspace">
                   Open workspace
                   <i class="key" aria-hidden="true"
                     ><svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
@@ -92,7 +92,7 @@
               <nav id="pnav" hidden>
                 <button data-jump="example">Product</button><button data-jump="how">How it works</button
                 ><button data-jump="qa">FAQ</button
-                ><a href="/workspace/">
+                ><a href="/workspace">
                   Open workspace
                   <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="M5 15 15 5M5.5 5H15v9.5" />
@@ -112,8 +112,8 @@
                   <h1>Verify what <br />your agents <em>ship.</em></h1>
                   <p>Faunus checks user journeys in a real browser and shows you the exact step that changed.</p>
                   <div class="actions">
-                    <button class="go" data-journey="cli" data-view="checks">
-                      Explore a sample run
+                    <button class="go" data-workspace>
+                      Start mapping
                       <i class="key" aria-hidden="true"
                         ><svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
                           <path d="M3 10h14m-6-6 6 6-6 6" /></svg
@@ -142,14 +142,13 @@
                 </div>
               </div>
             </section>
-            <section id="example" class="walk" aria-label="Recorded workspace tour">
+            <section id="example" class="walk" aria-label="Workspace overview">
               <div class="pin">
                 <div class="display">
                   <button
                     class="promo"
-                    data-journey="cli"
-                    data-view="map"
-                    aria-label="Open the recorded flow map in the workspace"
+                    data-workspace
+                    aria-label="Open your workspace"
                   >
                     <picture aria-hidden="true">
                       <source
@@ -160,7 +159,7 @@
                       <img
                         loading="lazy"
                         decoding="async"
-                        alt="Six GitHub screens connected by the actions that led to them"
+                        alt="Faunus maps a GitHub repository in Chromium"
                         src="./media/desktopmap0.webp"
                         width="1218"
                         height="720"
@@ -175,7 +174,7 @@
                         loading="lazy"
                         decoding="async"
                         fetchpriority="low"
-                        alt="GitHub CLI shows the expected clone command"
+                        alt="Screenshots along a selected path"
                         src="./media/desktopchecks0.webp"
                         width="1218"
                         height="720"
@@ -190,7 +189,7 @@
                         loading="lazy"
                         decoding="async"
                         fetchpriority="low"
-                        alt="The issue badge reads Not planned in both runs"
+                        alt="Screenshots from two runs side by side"
                         src="./media/desktopcompare0.webp"
                         width="1218"
                         height="720"
@@ -198,7 +197,7 @@
                     /></picture>
                     <span aria-hidden="true" class="scopeglass"><canvas></canvas><i></i><i></i><i></i><i></i></span>
                     <span class="peek" aria-hidden="true"
-                      >Open <span>flow map</span
+                      >Open <span>workspace</span
                       ><svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
                         <path d="M5 15 15 5M5.5 5H15v9.5" /></svg
                     ></span>
@@ -223,7 +222,7 @@
                         fill="currentColor"
                       />
                     </svg>
-                    <span>react/react</span><i></i> Recorded<span class="forwide"> in Chromium</span></span
+                    <span>vaibhav0806/faunus</span><i></i> Captured<span class="forwide"> in Chromium</span></span
                   >
                   <div class="chapters" role="group" aria-label="Workspace views">
                     <button class="chapter" aria-label="Show Flow map" data-chapter="0" aria-pressed="true">
@@ -232,10 +231,10 @@
                           d="M7.2 2.5h5.6v4.8H7.2zM2 12.4h5.6v4.8H2zM12.4 12.4H18v4.8h-5.6zM10 7.3V10m-5.2 2.4v-1A1.4 1.4 0 0 1 6.2 10h7.6a1.4 1.4 0 0 1 1.4 1.4v1"
                         /></svg
                       >Map</button
-                    ><button class="chapter" aria-label="Show CLI check" data-chapter="1" aria-pressed="false">
+                    ><button class="chapter" aria-label="Show a captured path" data-chapter="1" aria-pressed="false">
                       <svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
                         <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
-                      >Check</button
+                      >Path</button
                     ><button class="chapter" aria-label="Compare runs" data-chapter="2" aria-pressed="false">
                       <svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
                         <path
@@ -245,8 +244,8 @@
                     </button>
                     <i class="sled" aria-hidden="true"></i>
                   </div>
-                  <button class="viewopen" data-journey="cli" data-view="map">
-                    <span>Explore map</span>
+                  <button class="viewopen" data-workspace>
+                    <span>Open workspace</span>
                     <svg class="i ic-diagonal" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M5 15 15 5M5.5 5H15v9.5" />
                     </svg>
@@ -260,11 +259,11 @@
                   <div class="flag"><span>01</span>Browser checks</div>
                   <h2>What happened<br />after the click?</h2>
                   <p>
-                    When you choose GitHub CLI, the clone URL should turn into a command. Faunus checks the text in
-                    the field after the click.
+                    Switch from HTTPS to GitHub CLI. Did the clone command change too? Inspect the screenshot
+                    for that step and replay the path in a fresh browser.
                   </p>
-                  <button class="textgo" data-journey="cli" data-view="checks">
-                    Inspect this check
+                  <button class="textgo" data-workspace>
+                    Map a journey
                     <svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14m-6-6 6 6-6 6" />
                     </svg>
@@ -274,7 +273,7 @@
                   <div
                     class="repocrop"
                     role="img"
-                    aria-label="Illustration of the GitHub clone menu. Switching from HTTPS to GitHub CLI replaces https://github.com/react/react.git with gh repo clone react/react."
+                    aria-label="Illustration of the GitHub clone menu. Switching from HTTPS to GitHub CLI replaces https://github.com/facebook/react.git with gh repo clone facebook/react."
                   >
                     <div class="clone-head">
                       <svg class="repo-icon" viewBox="0 0 20 20" aria-hidden="true">
@@ -292,8 +291,8 @@
                     <div class="clone-line">
                       <div class="command-box">
                         <code
-                          ><span>gh repo clone react/react</span
-                          ><span>https://github.com/react/react.git</span></code
+                          ><span>gh repo clone facebook/react</span
+                          ><span>https://github.com/facebook/react.git</span></code
                         >
                         <div class="lens"><i></i><i></i><i></i><i></i></div>
                       </div>
@@ -362,7 +361,7 @@
                       ><svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
                         <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
                       >Matched</span
-                    ><span>gh repo clone react/react</span>
+                    ><span>gh repo clone facebook/react</span>
                   </div>
                 </div>
               </div>
@@ -371,11 +370,11 @@
                   <div class="flag"><span>02</span>Run comparison</div>
                   <h2>Is it a regression?</h2>
                   <p>
-                    The check expected “Closed”. Both runs showed “Not planned”, GitHub’s reason for closing the
-                    issue. The mismatch was already there.
+                    You expected “Closed”. Both screenshots show “Not planned”, GitHub’s reason for closing the
+                    issue. The wording predates the change.
                   </p>
-                  <button class="textgo" data-journey="issue" data-view="compare">
-                    Compare both runs
+                  <button class="textgo" data-workspace>
+                    Capture your first run
                     <svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14m-6-6 6 6-6 6" />
                     </svg>
@@ -399,7 +398,7 @@
                           d="M16 0C7.16 0 0 7.16 0 16C0 23.08 4.58 29.06 10.94 31.18C11.74 31.32 12.04 30.84 12.04 30.42C12.04 30.04 12.02 28.78 12.02 27.44C8 28.18 6.96 26.46 6.64 25.56C6.46 25.1 5.68 23.68 5 23.3C4.44 23 3.64 22.26 4.98 22.24C6.24 22.22 7.14 23.4 7.44 23.88C8.88 26.3 11.18 25.62 12.1 25.2C12.24 24.16 12.66 23.46 13.12 23.06C9.56 22.66 5.84 21.28 5.84 15.16C5.84 13.42 6.46 11.98 7.48 10.86C7.32 10.46 6.76 8.82 7.64 6.62C7.64 6.62 8.98 6.2 12.04 8.26C13.32 7.9 14.68 7.72 16.04 7.72C17.4 7.72 18.76 7.9 20.04 8.26C23.1 6.18 24.44 6.62 24.44 6.62C25.32 8.82 24.76 10.46 24.6 10.86C25.62 11.98 26.24 13.4 26.24 15.16C26.24 21.3 22.5 22.66 18.94 23.06C19.52 23.56 20.02 24.52 20.02 26.02C20.02 28.16 20 29.88 20 30.42C20 30.84 20.3 31.34 21.1 31.18C27.42 29.06 32 23.06 32 16C32 7.16 24.84 0 16 0V0Z"
                           fill="currentColor"
                         /></svg
-                      ><b>react/react</b><span>#38741</span
+                      ><b>facebook/react</b><span>#38741</span
                       ><svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
                         <path
                           d="M5.5 15.5v-9m0 0a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5Zm9 7v-6q0-3-3-3H10m2.4-2.1L10 4.5l2.4 2.2m2.1 11.3a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 1 1 0 4.5ZM3 13l2.5 2.5L8 13"
@@ -445,14 +444,14 @@
                   <div class="flag"><span>03</span>Handoff</div>
                   <h2>Give your agent<br />the steps.</h2>
                   <p>
-                    Copy the path, the expected result and what the browser saw. A teammate or coding agent can
-                    follow the same steps.
+                    Share the captured path and add a note about what you expected. A teammate or coding agent
+                    can follow the same steps.
                   </p>
                   <button class="copyline" data-copy-run>
                     <i class="key" aria-hidden="true"
                       ><svg class="i ic-copy" viewBox="0 0 20 20" aria-hidden="true">
                         <path d="M7 7h10v10H7ZM3 13V3h10" /></svg></i
-                    ><span aria-live="polite">Copy the report</span>
+                    ><span aria-live="polite">Copy example note</span>
                   </button>
                 </div>
                 <div class="paper" data-reveal>
@@ -485,7 +484,7 @@
                           fill="currentColor"
                         />
                       </svg>
-                      react/react <span>Issue #38741</span>
+                      facebook/react <span>Issue #38741</span>
                     </div>
                     <ol class="runlines">
                       <li style="--order: 0"><span>01</span>Open the repository</li>
@@ -510,21 +509,15 @@
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    A check compares an expected result with something the browser can observe. For example, the
-                    clone check reads the displayed command. It doesn’t execute it or claim that cloning succeeded.
-                  </p>
+                  <p>Faunus replays a path in Chromium and compares the screens, controls and destinations it observes. Screenshots let you inspect visual changes. A matching replay can’t prove every part of an app works.</p>
                 </details>
                 <details class="faqrow">
                   <summary>
-                    Where does the flow map fit in?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                    What does a map cover?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    The map connects captured screens with the clicks that led to them. Open a screen to see the
-                    steps, replay the path and inspect the result. A map only covers the paths the browser explored.
-                  </p>
+                  <p>A map connects the screens Faunus reached with the clicks that led to them. Open map details to see what was tried, what was skipped and where to resume.</p>
                 </details>
                 <details class="faqrow">
                   <summary>
@@ -532,49 +525,31 @@
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    Choose <a href="/workspace/">Open workspace</a>, then Scan locally. Faunus runs Chromium on
-                    your machine. You can replay a path there, or export the map with screenshots and open it in
-                    this browser. <a href="https://github.com/vaibhav0806/faunus">Get Faunus on GitHub</a>.
-                  </p>
+                  <p>Choose <a href="/workspace">Open workspace</a> and sign in with GitHub. Create a project, enter a public URL you’re allowed to test and start mapping. Use the <a href="https://github.com/vaibhav0806/faunus">local scanner</a> for private apps.</p>
                 </details>
                 <details class="faqrow">
                   <summary>
-                    Is this a live GitHub session?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                    What can Faunus access on GitHub?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    The sample replays two signed-out Chromium sessions on the public React repository. A separate
-                    browser script recorded the screenshots and field values. Replay uses those recordings and never
-                    signs you into GitHub.
-                  </p>
+                  <p>Sign-in requests your profile and email. The scanner opens a separate, signed-out browser. It has no access to your GitHub session or private repositories.</p>
                 </details>
                 <details class="faqrow">
                   <summary>
-                    Can I change what a check expects?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
+                    Where do my captures go?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    In the recorded GitHub example, choose Edit expectation. Your edit previews the
-                    comparison across both runs. The recorded verdict stays visible, and reloading clears your edit.
-                  </p>
+                  <p>Hosted runs and the files you choose to import are saved in your private workspace. You can delete a run and its screenshots from project history. Local scans stay on your machine until you import or share them.</p>
                 </details>
                 <details class="faqrow">
                   <summary>
-                    What can I share with a coding agent?<svg
-                      class="i ic-plus"
-                      viewBox="0 0 20 20"
-                      aria-hidden="true"
-                    >
+                    How does Faunus use AI?<svg class="i ic-plus" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14M10 3v14" />
                     </svg>
                   </summary>
-                  <p>
-                    Use Share path in a map to copy the steps or export an HTML review with screenshots. The GitHub
-                    example also lets you copy a check’s expected and observed values. Review private data before sharing.
-                  </p>
+                  <p>You can ask Qwen for search terms or a suggested click during guided exploration. It runs on the Faunus server for hosted projects. The scanner records what the browser shows, and you choose whether to follow a suggestion.</p>
                 </details>
               </div>
             </section>
@@ -583,8 +558,8 @@
             <div class="stage signoff">
               <div class="lastcall">
                 <h2>See the evidence.</h2>
-                <button class="go" data-journey="cli" data-view="checks">
-                  Open the sample run
+                <button class="go" data-workspace>
+                  Open workspace
                   <i class="key" aria-hidden="true"
                     ><svg class="i ic-next" viewBox="0 0 20 20" aria-hidden="true">
                       <path d="M3 10h14m-6-6 6 6-6 6" /></svg
@@ -597,27 +572,11 @@
                 <button data-jump="how">How it works</button>
                 <button data-jump="qa">Questions</button>
               </nav>
-              <nav aria-label="GitHub example">
-                <h3>GitHub example</h3>
-                <button data-journey="cli" data-view="map">
-                  <svg class="i ic-graph" viewBox="0 0 20 20" aria-hidden="true">
-                    <path
-                      d="M7.2 2.5h5.6v4.8H7.2zM2 12.4h5.6v4.8H2zM12.4 12.4H18v4.8h-5.6zM10 7.3V10m-5.2 2.4v-1A1.4 1.4 0 0 1 6.2 10h7.6a1.4 1.4 0 0 1 1.4 1.4v1"
-                    /></svg
-                  >Flow map
-                </button>
-                <button data-journey="issue" data-view="checks" aria-label="Badge check for a closed GitHub issue">
-                  <svg class="i ic-checkcircle" viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-11 0 2 2 4-4" /></svg
-                  >Badge check
-                </button>
-                <button data-journey="issue" data-view="compare">
-                  <svg class="i ic-diff" viewBox="0 0 20 20" aria-hidden="true">
-                    <path
-                      d="M5.5 15.5v-9m0 0a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5Zm9 7v-6q0-3-3-3H10m2.4-2.1L10 4.5l2.4 2.2m2.1 11.3a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 1 1 0 4.5ZM3 13l2.5 2.5L8 13"
-                    /></svg
-                  >Compare runs
-                </button>
+              <nav aria-label="Resources">
+                <h3>Resources</h3>
+                <a href="/workspace">Workspace</a>
+                <a href="https://github.com/vaibhav0806/faunus">GitHub</a>
+                <a href="https://github.com/vaibhav0806/faunus#run-locally">Run locally</a>
               </nav>
               <div class="colophon">
                 <a

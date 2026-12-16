@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ArrowLeft, CircleAlert, ChevronRight, Check, Expand, Footprints, LoaderCircle, Play, Search, Share2, X } from 'lucide-react'
 import { controlLabel, maxReplaySteps, needsCli, outcomeOf, pathLabels, stoppedAt, titleOf, type Job, type Replay, type Screen, type Snapshot, type Step } from '../src/model.ts'
-import { frames, hosted, Modal, route, shot } from './shared.tsx'
+import { frames, Modal, route, shot } from './shared.tsx'
 import { ReviewDialog } from './Review.tsx'
 
 function alternatePath(map: Snapshot, state: Screen) {
@@ -39,7 +39,7 @@ export function PathBar({ map, destination, state, version, stepTo, run, busy }:
     </div>
     <div className="path-actions">
       <button className="secondary" onClick={() => setSharing(true)} disabled={busy}><Share2/>Share path</button>
-      {hosted ? <button className="primary" onClick={() => setViewing(true)}><Expand/>View steps</button> :
+      {map.imported ? <button className="primary" onClick={() => setViewing(true)}><Expand/>View steps</button> :
         needsCli(map) ? <small>Replay with the original CLI options.</small> :
         <button className="primary" disabled={busy} onClick={run} aria-label={alternate ? 'Replay selected path' : 'Replay saved path'}>
           <Play/>{map.authenticated ? 'Sign in & replay' : 'Replay'}{cursor > 0 && !map.authenticated && <span>{cursor} {cursor === 1 ? 'step' : 'steps'}</span>}</button>}

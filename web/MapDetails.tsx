@@ -64,7 +64,7 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
   if (reason === 'Exploration limit' || reason === 'Time limit') return [reason, 'The run stopped before these controls could be tried.']
   if (reason === 'Large option list') return [reason, 'Quick scans plan one choice per list with six or more eligible options. Other choices remain untested.']
   if (reason === 'End of local POST case') return [reason, 'Automatic exploration ends after a write to avoid sending it again.']
-  if (reason === 'Not selected during review') return [reason, 'Only selected controls were explored. Start a new guided scan locally to choose different paths.']
+  if (reason === 'Not selected during review') return [reason, 'Only selected controls were explored. Start a new guided scan to choose different paths.']
   if (reason === 'Ambiguous form button') return [reason, 'Several form buttons matched this test. Use a unique submit label.']
   return [reason]
 }
@@ -267,7 +267,7 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
   const sent = posts.reduce((n, row) => row.status === 'blocked' ? n : n + row.count, 0)
   const blocked = map.traffic?.blockedPosts || 0
   const preferences = posts.find(row => row.operation === 'GitHub clone preference' && row.status === 'blocked')?.count || 0
-  const canRefresh = !hosted && !busy && !needsCli(map)
+  const canRefresh = !map.imported && !busy && !needsCli(map)
   const rateLimited = map.rateLimit || failures.some(g => g.reason.includes('HTTP 429'))
   const pace = map.scope.pathIntervalSeconds
   const [now, setNow] = useState(Date.now)
@@ -281,7 +281,7 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
     <div className="info">
       <p className="break">{map.url}</p>
       <p className="status-line"><Clock3/>{date(map.createdAt)} · {map.scope.viewport} · {mapping ? 'In progress' : (map.durationMs / 1000).toFixed(1) + 's'}</p>
-      {map.resumable && !mapping && !hosted && <section className="resume-scan">
+      {map.resumable && !mapping && !map.imported && <section className="resume-scan">
         <h3>{map.stopReason === 'Paused' ? 'Scan paused' : map.stopReason === 'Interrupted' ? 'Progress recovered' : 'Paused · ' + map.stopReason}</h3>
         <p>Resume checks saved views as it retraces each path. If a view has changed, refresh to start a separate version.</p>
         <button className="primary" disabled={busy || cooling} onClick={resume}><Play/>

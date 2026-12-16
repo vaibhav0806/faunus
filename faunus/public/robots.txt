@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /workspace
+Disallow: /sign-in
 
 Sitemap: https://faunus.0xvaibhav.com/sitemap.xml

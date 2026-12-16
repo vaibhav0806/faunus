@@ -117,12 +117,12 @@ export function ExportDialog({ map, close }: { map: Snapshot; close: () => void 
       download(new Blob([JSON.stringify({ map, images })], { type: 'application/json' }), name + '.map.json')
       close()
     } catch {
-      setError('A screenshot could not be read. Check that the local workspace is still running.')
+      setError('A screenshot could not be read. Reload the workspace and try again.')
     } finally { setProgress(undefined) }
   }
   return <Modal title="Export map" close={close}>
     <div className="setup">
-      <p className="sub">Open this run with <b>Open file</b> in the <a href="https://faunus.0xvaibhav.com/workspace/" target="_blank" rel="noreferrer">Faunus web workspace</a>. Include an earlier run as a second file to compare them.</p>
+      <p className="sub">Save this run with <b>Import run</b> in the <a href="https://faunus.0xvaibhav.com/workspace/" target="_blank" rel="noreferrer">Faunus web workspace</a>. Import an earlier version separately to compare them.</p>
       <p className="warning fineprint">Review before sharing. Files include page URLs, query parameters, control labels and any source paths captured.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="primary large" disabled={progress !== undefined} onClick={save}>

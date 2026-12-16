@@ -19,6 +19,7 @@ export const limits = {
 } as const
 
 export const fullDefaults: Scope = { ...defaults, exploration: 'full', maxStates: 200, maxDepth: 10, maxActions: 200 }
+export const hostedStates = 100
 export const fullLimits = { ...limits, maxStates: [1, 300], maxDepth: [0, 20], maxActions: [1, 200] } as const
 
 export function isLoopback(url: URL) {
@@ -198,20 +199,21 @@ export type Snapshot = {
   stopReason?: string
   resumable?: boolean
   resumedAt?: string
+  imported?: boolean
   authenticated?: boolean
   guided?: boolean
   source?: SourceIndex
   formPlan?: { digest: string; cases: { name: string; method: 'GET' | 'POST' }[] }
 }
 
-export type Summary = Pick<Snapshot, 'id' | 'project' | 'previous' | 'name' | 'url' | 'createdAt' | 'authenticated' | 'guided' | 'resumable'> & {
+export type Summary = Pick<Snapshot, 'id' | 'project' | 'previous' | 'name' | 'url' | 'createdAt' | 'imported' | 'authenticated' | 'guided' | 'resumable'> & {
   count: number
   viewport: Scope['viewport']
 }
 
 export function summaryOf(map: Snapshot): Summary {
-  const { project, previous, id, name, url, createdAt, authenticated, guided, resumable } = map
-  return { project, previous, id, name, url, createdAt, authenticated, guided, resumable, count: map.states.length, viewport: map.scope.viewport }
+  const { project, previous, id, name, url, createdAt, imported, authenticated, guided, resumable } = map
+  return { project, previous, id, name, url, createdAt, imported, authenticated, guided, resumable, count: map.states.length, viewport: map.scope.viewport }
 }
 
 export type Replay = {

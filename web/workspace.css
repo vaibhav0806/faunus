@@ -6,7 +6,7 @@
 .project > span { font-size: 13px; color: var(--muted); border-left: 1px solid var(--border); padding-left: 13px; margin-left: 5px; white-space: nowrap }
 .project svg.lucide { color: var(--muted); width: 14px }
 .project:disabled { opacity: .78 }
-.topbar:has(.project) .header-actions .text-button span { display: none }
+.topbar:has(.project) .header-actions > .text-button span { display: none }
 .tabs, .tabs button, .summary-button, .coverage, .canvas-tools, .scale, .compact-index, .index-heading, .index-meta button,
 .node-caption, .progress, .list-top, .state-tile > div, .change, .counts, .waiting, .index-list button, .paginate, .change-title,
 .comparison-tools, .capture-actions, .capture-actions b { display: flex; align-items: center }
@@ -334,8 +334,8 @@ img.mobile { object-fit: contain; background: var(--panel) }
   .topbar .tabs button::after { left: 0; right: 0 }
   .tabs svg.lucide { width: 14px }
   .topbar .header-actions { gap: 3px }
-  .topbar .header-actions .icon, .topbar .header-actions .text-button { padding: 0; width: 30px }
-  .topbar:has(.project) .header-actions .text-button { display: none }
+  .topbar .header-actions .icon, .topbar .header-actions > .text-button { padding: 0; width: 30px }
+  .topbar:has(.project) .header-actions > .text-button { display: none }
   .local-link { padding-inline: 8px; font-size: 12px; gap: 5px }
   .project > span { font-size: 11px; margin-left: 0; padding-left: 5px }
   .project .example-label { display: none }

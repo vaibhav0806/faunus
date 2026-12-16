@@ -14,15 +14,20 @@
     "faunus": "node src/cli.ts",
     "statewalk": "node src/cli.ts",
     "build": "vite build",
-    "build:viewer": "vite build --mode hosted --base /workspace/ --outDir faunus/public/workspace",
-    "dev:site": "npm run build:viewer && vite faunus",
-    "build:site": "npm run build:viewer && vite build faunus",
-    "check": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 tests/*.test.ts"
+    "dev:site": "next dev site --webpack",
+    "build:site": "vite build faunus && next build site --webpack",
+    "check": "tsc --noEmit && tsc --project site --noEmit",
+    "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "test:hosted": "node --test tests/hosted.mjs",
+    "migrate": "node site/migrate.ts",
+    "start:site": "next start site"
   },
   "dependencies": {
     "@xyflow/react": "12.12.1",
+    "better-auth": "1.7.30",
     "lucide-react": "1.91.0",
+    "next": "16.5.2",
+    "pg": "8.23.1",
     "playwright": "1.66.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -30,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "vite": "8.4.2"

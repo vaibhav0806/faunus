@@ -1,5 +1,7 @@
 import { stepsOf, type Screen, type Snapshot, type Suggestion } from './model.ts'
 
+const hosted = !!process.env.FAUNUS_WORKER_KEY
+const endpoint = hosted ? 'http://ollama:11434/api/' : 'http://127.0.0.1:11434/api/'
 const configured = (process.env.FAUNUS_MODEL ?? process.env.STATEWALK_MODEL)?.trim()
 export const localModel = configured === 'off' ? undefined : configured || 'qwen2.5:1.5b'
 
@@ -14,14 +16,15 @@ async function askModel(goal: string, instructions: string, properties: object, 
     throw new Error('Choose a local Ollama model for FAUNUS_MODEL.')
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(45_000)])
   async function call(path: string, data: object) {
-    const result = await fetch('http://127.0.0.1:11434/api/' + path, {
+    const result = await fetch(endpoint + path, {
       method: 'POST', redirect: 'error', signal: timeout, headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: localModel, ...data }),
     }).catch(() => {
       if (timeout.aborted) throw new Error('Suggestions stopped. Choose controls manually or try again.')
+      if (hosted) throw new Error('Qwen is unavailable. You can still choose controls and search by keyword.')
       throw new Error('Start Ollama on this computer and run “ollama pull ' + localModel + '”. You can also choose controls yourself.')
     })
-    if (!result.ok) throw new Error('Check the local model with “ollama pull ' + localModel + '”, then try again.')
+    if (!result.ok) throw new Error(hosted ? 'Qwen is unavailable. Try again later.' : 'Check the local model with “ollama pull ' + localModel + '”, then try again.')
     return result.json()
   }
   const details = await call('show', {})

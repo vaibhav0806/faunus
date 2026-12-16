@@ -36,12 +36,12 @@ function destination(state: Screen, name: string) {
 }
 
 test('the bundled map opens with screenshots, and malformed evidence cannot redirect or break a path', async () => {
-  const raw = await readFile(new URL('../faunus/public/examples/github.json', import.meta.url), 'utf8')
+  const raw = await readFile(new URL('./fixtures/examples/github.json', import.meta.url), 'utf8')
   const { map } = readArchive(JSON.parse(raw))
   assert.equal(map.guided, true)
   assert.ok(map.states.length > 1)
   assert.equal(countMap(map).failed, 0)
-  const update = await readFile(new URL('../faunus/public/examples/github-update.json', import.meta.url), 'utf8')
+  const update = await readFile(new URL('./fixtures/examples/github-update.json', import.meta.url), 'utf8')
   const { map: newer } = readArchive(JSON.parse(update))
   assert.equal(newer.previous, map.id)
   assert.equal(newer.project, map.project)
@@ -64,9 +64,9 @@ test('the bundled map opens with screenshots, and malformed evidence cannot redi
   reject(a => { a.map.states[1].actions[0].outcome = { kind: 'grouped', reason: 'Duplicate', examples: [{ from: 's99', index: 2 }] } })
 })
 
-test('the hosted GitHub recording shows data requests and keeps older sidebar captures comparable', async () => {
+test('the GitHub recording shows data requests and keeps older sidebar captures comparable', async () => {
   const example = async (name: string) => readArchive(JSON.parse(await readFile(
-    new URL('../faunus/public/examples/' + name + '.json', import.meta.url), 'utf8'))).map
+    new URL('./fixtures/examples/' + name + '.json', import.meta.url), 'utf8'))).map
   const before = await example('github-update')
   const after = await example('github-1121242')
   assert.equal(after.previous, before.id)

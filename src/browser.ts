@@ -65,10 +65,30 @@ export type BrowserOptions = {
   onRevisit?: (source: Screen, live: Visit['live']) => void
 }
 
+async function hostedBrowser(signal?: AbortSignal) {
+  const base = process.env.FAUNUS_BROWSER_URL!
+  const headers = { authorization: 'Bearer ' + process.env.FAUNUS_BROWSER_KEY }
+  const release = async () => {
+    await fetch(base, { method: 'DELETE', headers, signal: AbortSignal.timeout(5000) }).catch(() => {})
+  }
+  try {
+    const result = await fetch(base, { method: 'POST', headers, signal: AbortSignal.timeout(25000) })
+    if (!result.ok) throw new Error()
+    const { path } = await result.json()
+    if (signal?.aborted) throw signal.reason
+    const browser = await chromium.connect('ws://' + new URL(base).hostname + ':3131' + path, { timeout: 10000 })
+    return { browser, release }
+  } catch {
+    await release()
+    throw new Error('Could not start the isolated browser. Try again in a moment.')
+  }
+}
+
 export async function runBrowser<T>(options: BrowserOptions, work: (browser: Browser) => Promise<T>, headless = true) {
   options.signal?.throwIfAborted()
   // When the caller handles Ctrl+C, let it finish or cancel the active step.
-  const browser = await chromium.launch({ headless, handleSIGINT: !options.signal }).catch((error: Error) => {
+  const remote = process.env.FAUNUS_WORKER_KEY ? await hostedBrowser(options.signal) : undefined
+  const browser = remote?.browser ?? await chromium.launch({ headless, handleSIGINT: !options.signal }).catch((error: Error) => {
     if (error.message.includes("Executable doesn't exist"))
       throw new Error('Chromium is missing. Run npm run setup in the Faunus folder.')
     throw error
@@ -80,7 +100,8 @@ export async function runBrowser<T>(options: BrowserOptions, work: (browser: Bro
     return await work(browser)
   } finally {
     options.signal?.removeEventListener('abort', stop)
-    await browser.close()
+    try { await browser.close() }
+    finally { await remote?.release() }
   }
 }
 
@@ -134,6 +155,10 @@ async function restrict(context: BrowserContext, origin: string, options: Browse
   await context.route('**/*', async route => {
     const request = route.request()
     const url = new URL(request.url())
+    if (process.env.FAUNUS_WORKER_KEY && (!['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password)) {
+      options.onBlocked?.()
+      return route.abort('blockedbyclient').catch(() => {})
+    }
     const external = url.origin !== origin
     const viewer = url.origin === options.viewerOrigin && !url.pathname.startsWith('/example/')
     if (options.allowLocalPosts && post && !external && !viewer && request.method() === 'POST' && origin + post.action === url.href &&
@@ -435,6 +460,7 @@ export async function walk(
 
 export function readableError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
+  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED/.test(message)) return 'The hosted browser couldn’t reach this site. Check its public address or scan locally.'
   if (/ERR_CONNECTION_REFUSED/.test(message)) return 'Could not connect. Check the URL and make sure the app is running.'
   if (/ERR_NAME_NOT_RESOLVED/.test(message)) return 'This address could not be found. Check the hostname.'
   if (/ERR_BLOCKED_BY_CLIENT/.test(message)) return 'Navigation was blocked by the exploration policy. Try the final URL after redirects.'

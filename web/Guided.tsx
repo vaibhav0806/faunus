@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Expand, LoaderCircle, LockKeyhole, MousePointer2, Search, Sparkles } from 'lucide-react'
 import { controlLabel, journeyMatches, pathLabels, titleOf, type Job, type Prompt, type Snapshot, type Suggestion } from '../src/model.ts'
-import { isExample, Modal, request, route, shot } from './shared.tsx'
+import { hosted, Modal, request, route, shot } from './shared.tsx'
 
 type Reply = (value: object) => void
 type Review = Extract<Prompt, { kind: 'review' }>
@@ -30,12 +30,12 @@ export function JourneySearch({ map, initial, model, close, inspect }: {
     <div className="setup">
       <p className="sub">Search across steps in {map.name}. Select a result to inspect its path without opening the app.</p>
       <label className="field">What do you want to do?
-        <input type="search" placeholder={isExample(map.id) ? 'Clone with GitHub CLI' : 'Search by action or destination'} autoFocus autoComplete="off" maxLength={160} disabled={busy}
+        <input type="search" placeholder="Search by action or destination" autoFocus autoComplete="off" maxLength={160} disabled={busy}
           value={goal} onChange={e => { setGoal(e.target.value); setMessage(''); setTerms([]) }}/>
       </label>
       {model && <div className="related"><button className="text-button" disabled={busy || !goal.trim()} onClick={expand}>
         {busy ? <LoaderCircle className="spin"/> : <Sparkles/>}Add related terms with AI</button>
-        <p className="fineprint">Only the search text goes to {model} in local Ollama.</p>
+        <p className="fineprint">Only the search text goes to {model} {hosted ? 'on the Faunus server' : 'in local Ollama'}.</p>
       </div>}
       {message && <p className="sub" role="status">{message}</p>}
       {!!goal.trim() && (matches.length ? <ol className="journey-result">
@@ -115,14 +115,14 @@ function ReviewStep({ map, prompt, reply, busy, error, goal, setGoal, ids }: {
     </section>
     <section className="guided-choices">
       {prompt.model && <details className="suggest" open={!!goal}>
-        <summary><Sparkles/>Suggest with local AI</summary>
+        <summary><Sparkles/>Suggest with {hosted ? 'Qwen' : 'local AI'}</summary>
         <form onSubmit={event => { event.preventDefault(); void suggest() }}>
           <label className="sr-only" htmlFor="goal">Journey goal</label>
           <input id="goal" type="text" autoComplete="off" placeholder="Find a project’s brief" maxLength={160} required
             value={goal} disabled={thinking} onChange={e => { setGoal(e.target.value); setSuggestion(null); setMessage('') }}/>
           <button className="secondary" disabled={thinking || !goal.trim()}>{thinking ? <LoaderCircle className="spin"/> : 'Suggest'}</button>
         </form>
-        <p className="fineprint">Uses {prompt.model} in local Ollama. Only your goal, screen name and control labels are sent. You choose every click.</p>
+        <p className="fineprint">Uses {prompt.model} {hosted ? 'on the Faunus server' : 'in local Ollama'}. Only your goal, screen name and control labels are sent. You choose every click.</p>
         {message && <p className="suggest-note" role="status">{message}</p>}
       </details>}
       <div className="form-line">

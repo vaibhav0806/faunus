@@ -6,15 +6,17 @@
 
 ## Try the web workspace
 
-[Open the GitHub example](https://faunus.0xvaibhav.com/workspace/). These are saved browser captures of Faunus’s public repository. Select **Clone with GitHub CLI** in the state index or the States view, then choose **View steps**. Use the arrow keys to step from the repository home page to **Code** to the CLI instructions. The captured field shows a command. Faunus never ran that command.
+1. [Open Faunus](https://faunus.0xvaibhav.com/workspace) and choose **Continue with GitHub**. Faunus asks for your profile and email only. This signs you into Faunus. The browser visiting your app starts signed out.
+2. Choose **New project**. Enter a name and a public HTTP or HTTPS address. Choose **Public** for automatic exploration or **Guided** to decide what to click. Select **Start mapping**.
+3. Open a state in **Flow map** or **States**. Inspect the path, use **Replay** to check it again and read **Coverage** for skipped, grouped and unvisited controls. A pause can mean a scan limit or site rate limit. Check the reason before resuming.
+4. Use **Refresh map** to capture a new version and **Compare** to review it against an earlier one. Sign in on another device with the same GitHub account to see your projects there. A workspace link only works for its owner.
+5. Open the version list to delete an unwanted run and its screenshots. Use your initial in the top bar to sign out.
 
-[Open Coverage](https://faunus.0xvaibhav.com/workspace/#ef3404cf-812/details) for the recording of [1121242](https://github.com/vaibhav0806/faunus/commit/1121242). Under **App POST requests**, both file tree requests returned HTTP 200. Faunus blocked the request to save a clone preference. The [CLI screenshot](https://faunus.0xvaibhav.com/workspace/#ef3404cf-812/s9) still shows the selected command.
+A hosted full scan starts with a budget of 40 states. **Change limits** allows up to 100 states per pass, with up to 500 across a map including resumes. The service runs one browser job at a time, with a 20-minute session ceiling. Allow at least three seconds between path starts. Hosts must resolve to public IPv4 addresses on the default web ports. For private networks, signing into the app under test, local form fixtures, custom POST paths or source discovery, use the local scanner below.
 
-[Compare the earlier recordings](https://faunus.0xvaibhav.com/workspace/#ef69e01a-19c/compare) from [a2eebd7](https://github.com/vaibhav0806/faunus/commit/a2eebd7) and [82d93a9](https://github.com/vaibhav0806/faunus/commit/82d93a9). Open **guide.md** to see the new web workspace instructions. A change can come from the repository, GitHub’s own interface or a time-dependent label. Compare the screenshots before drawing a conclusion.
+**Bring in local evidence.** Choose **Export map → Download with screenshots** locally. Check the file for sensitive content, including labels, URLs, source paths and screenshots. On the web, choose **Import run**, select the file (up to 32 MiB) and confirm **Upload and save run**. This stores it privately on the server. Imported runs support inspection, export and comparison only. Import two versions of the same project to compare. Use the original local library to replay or refresh those runs.
 
-Choose **Coverage** to see what the guided scan included. Only selected controls were clicked. A skipped control may still lead to a working page. The [recorded verification demo](https://faunus.0xvaibhav.com/#sample) uses a separate React repository session.
-
-To review your own files, run Faunus locally and choose **Export map → Download with screenshots**. In the web workspace, choose **Open file** and select the exported `.map.json` file. Select two versions of the same project to use **Compare**. The viewer reads the files in the tab. Reloading clears imported maps, and sharing a URL alone won’t give another reviewer access to your files. For a self-contained handoff use **Share path** or **Share comparison**.
+**Optional suggestions.** Hosted journey search and guided recommendations use Qwen2.5 1.5B through private Ollama on the same VPS. Search sends the query. Guided recommendations also send a limited list of eligible controls and view labels. The reviewer chooses the next click. Mapping, replay and comparison work without the model.
 
 ## Run it locally
 
@@ -49,6 +51,8 @@ Press `/` or `Cmd/Ctrl+K` to search in the current view. Select a state to inspe
 **Share path** and **Share comparison** let you add a note, copy text or download a self-contained HTML review. A teammate can open the file offline. A comparison includes both snapshot IDs, recorded reasons and the available captures with their steps. A state absent from one scan has only one capture. No file is sent automatically.
 
 ## Map your app
+
+The settings below describe the local scanner. Hosted limits and access modes are listed [above](#try-the-web-workspace).
 
 Enter a running test URL such as `http://localhost:3000`. Choose desktop (1280 × 800) or mobile (390 × 844 with touch). No source repository or API key is needed.
 

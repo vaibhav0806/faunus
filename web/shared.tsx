@@ -1,70 +1,42 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { followPath, maxReplaySteps, summaryOf, titleOf, type Screen, type Snapshot, type Summary } from '../src/model.ts'
-import { readArchive, type Archive } from './archive.ts'
+import { followPath, maxReplaySteps, titleOf, type Screen, type Snapshot, type Summary } from '../src/model.ts'
+import { readArchive } from './archive.ts'
 
-export const hosted = import.meta.env.MODE === 'hosted'
-const opened = new Map<string, Archive>()
-const examples = new Set<string>()
+export const hosted = process.env.NEXT_PUBLIC_FAUNUS_HOSTED === '1'
 
-export function isExample(id: string) {
-  return examples.has(id)
-}
-
-export async function loadExample() {
-  const runs = await Promise.all(['github', 'github-update', 'github-1121242'].map(async name => {
-    const response = await fetch('/examples/' + name + '.json')
-    if (!response.ok) throw new Error('Could not open the GitHub example.')
-    return readArchive(await response.json())
-  }))
-  for (const run of runs) {
-    examples.add(run.map.id)
-    opened.set(run.map.id, run)
-  }
-  return runs.at(-1)!.map.id
-}
-
-export async function openFiles(files: File[]) {
-  const maps: Archive[] = []
-  for (const file of files) {
-    if (file.size > 256 * 1024 * 1024) throw new Error('Choose a map under 256 MB.')
-    const content = await file.text()
-    let value: unknown
-    try { value = JSON.parse(content) } catch { throw new Error('Choose a valid Faunus map file.') }
-    const archive = readArchive(value)
-    if (isExample(archive.map.id)) throw new Error('The GitHub example is already open.')
-    maps.push(archive)
-  }
-  for (const archive of maps) opened.set(archive.map.id, archive)
-  return maps.sort((a, b) => b.map.createdAt.localeCompare(a.map.createdAt))[0].map.id
+export async function importFile(file: File) {
+  if (file.size > 32 * 1024 * 1024) throw new Error('Choose an export under 32 MB.')
+  const content = await file.text()
+  let value: unknown
+  try { value = JSON.parse(content) } catch { throw new Error('Choose a valid Faunus map file.') }
+  const archive = readArchive(value)
+  return request<{ id: string }>('import', { ...archive, consent: true })
 }
 
 export function listMaps(): Promise<Summary[]> {
-  if (!hosted) return request('maps')
-  return Promise.resolve([...opened.values()].map(a => summaryOf(a.map)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+  return request('maps')
 }
 
-export async function loadMap(id: string): Promise<Snapshot> {
-  if (!hosted) return request('maps/' + id)
-  const archive = opened.get(id)
-  if (!archive) throw new Error('Reopen this file to review the map.')
-  return archive.map
-}
-
-export function forgetMap(id: string) {
-  if (!isExample(id)) opened.delete(id)
+export function loadMap(id: string): Promise<Snapshot> {
+  return request('maps/' + id)
 }
 
 export function preview(id: string, state = 's1') {
-  return hosted ? opened.get(id)?.images[state] : '/api/maps/' + id + '/' + state + '.jpg'
+  return '/api/maps/' + id + '/' + state + '.jpg'
 }
 
 export async function request<T>(path: string, data?: unknown): Promise<T> {
-  if (hosted) throw new Error('Start the local workspace to use Chromium.')
   const response = await fetch('/api/' + path, data === undefined ? {} : {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
   })
-  const result = await response.json()
+  if (hosted && response.status === 401) {
+    location.replace('/sign-in')
+    throw new Error('Your session expired. Sign in to continue.')
+  }
+  if (response.status === 413) throw new Error('Choose an export under 32 MB.')
+  if (response.status === 429) throw new Error('Too many requests. Wait a moment before trying again.')
+  const result = await response.json().catch(() => { throw new Error('Could not reach the workspace. Please try again.') })
   if (!response.ok) throw new Error(result.error || 'Could not complete the request.')
   return result
 }

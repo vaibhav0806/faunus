@@ -12,7 +12,7 @@ import { checkStartAddress, signIn } from './session.ts'
 import { localModel, relatedTerms, suggest } from './planner.ts'
 import { newMap } from './mapper.ts'
 import { formSummary, parseForms } from './forms.ts'
-import { canPause, followPath, needsCli, type Job, type MapInput, type Prompt, type Snapshot } from './model.ts'
+import { canPause, followPath, hostedStates, needsCli, type Job, type MapInput, type Prompt, type Snapshot } from './model.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const types: Record<string, string> = {
@@ -45,10 +45,9 @@ async function file(res: ServerResponse, path: string) {
   res.end(bytes)
 }
 
-export async function serve(port: number, library = new Library(), sourceFolder?: string) {
+export function createSession(library: Library, origin: string, sourceFolder?: string, hosted = false) {
   let job: Job | undefined
   let controller: AbortController | undefined
-  let origin = ''
   let answer: ((data: Record<string, unknown>) => void) | undefined
   let planning: AbortController | undefined
 
@@ -101,6 +100,7 @@ export async function serve(port: number, library = new Library(), sourceFolder?
     const signal = controller.signal
     const current: Job = { id: randomUUID(), type, status: 'running', message: 'Starting Chromium', completed: 0, total: 0 }
     job = current
+    const timer = hosted ? setTimeout(() => controller?.abort(new Error('Hosted session timed out.')), 20 * 60_000) : undefined
     void work(current, signal).then(() => {
       current.status = 'complete'
       current.message = 'Complete'
@@ -108,7 +108,11 @@ export async function serve(port: number, library = new Library(), sourceFolder?
       current.status = signal.aborted ? 'canceled' : 'failed'
       current.message = signal.aborted ? 'Session stopped' : readableError(error)
       delete current.snapshot
-    })
+      if (signal.reason?.message === 'Hosted session timed out.') {
+        current.status = 'failed'
+        current.message = 'The 20-minute hosted session ended. Try a smaller run.'
+      }
+    }).finally(() => clearTimeout(timer))
     return current
   }
 
@@ -117,12 +121,15 @@ export async function serve(port: number, library = new Library(), sourceFolder?
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('cross-origin-resource-policy', 'same-origin')
     res.setHeader('x-frame-options', 'DENY')
-    if (req.headers.host !== new URL(origin).host ||
+    if (!hosted && (req.headers.host !== new URL(origin).host ||
         (req.headers.origin && req.headers.origin !== origin) ||
-        (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate'))
+        (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate')))
       return json(res, 403, { error: 'Open Faunus at ' + origin })
     const { pathname, searchParams } = new URL(req.url || '/', origin)
     const method = req.method
+    if (hosted && !(method === 'GET' && ['/api/planner', '/api/source', '/api/job'].includes(pathname) ||
+        method === 'POST' && /^\/api\/(scan|resume|replay|pause|stop|answer|suggest|terms|remove)$/.test(pathname)))
+      return json(res, 404, { error: 'Not found' })
     if (method === 'GET') {
       if (pathname === '/api/maps') return json(res, 200, await library.list())
       if (pathname === '/api/source') return json(res, 200, { available: !!sourceFolder })
@@ -146,6 +153,10 @@ export async function serve(port: number, library = new Library(), sourceFolder?
     }
     if (method === 'POST') {
       const input = await body(req)
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected an object.')
+      if (hosted && (input.forms !== undefined || input.useSource || input.access === 'signed-in' ||
+          input.scope?.appPostPaths !== undefined))
+        throw new Error('Use the local scanner for form tests, custom POST paths, source files or sign-in.')
       if (pathname === '/api/terms') {
         if (job?.status === 'running') throw new Error('Finish the current run before searching saved paths.')
         return recommend(res, signal => relatedTerms(input.goal, signal))
@@ -175,10 +186,19 @@ export async function serve(port: number, library = new Library(), sourceFolder?
         if (saved && (!saved.resumable || !canPause(saved) || Object.keys(input).some(key => key !== 'map')))
           throw new Error('Resume a paused public scan with its saved settings.')
         const previous = input.previous ? await library.map(input.previous) : undefined
+        if (previous?.imported || saved?.imported) throw new Error('Imported runs are read-only.')
         if (previous && needsCli(previous)) throw new Error('Refresh this map with its original CLI options.')
         const access = input.access ?? (previous?.authenticated ? 'signed-in' : previous?.guided ? 'guided' : 'automatic')
         if (!['automatic', 'guided', 'signed-in'].includes(access)) throw new Error('Choose a valid access mode.')
         const map = saved || newMap(input as MapInput, previous)
+        if (hosted) {
+          if (map.url.length > 4096) throw new Error('Use a start address under 4,096 characters.')
+          if (map.authenticated || map.formPlan || map.scope.appPostPaths || access === 'signed-in' ||
+              new URL(map.url).port || map.scope.pathIntervalSeconds < 3)
+            throw new Error('Use a public website for hosted scans.')
+          if (map.scope.maxStates > hostedStates || map.states.length + map.scope.maxStates > 500)
+            throw new Error('Hosted scans allow up to 100 states per run and 500 per map. Start a new map or scan locally.')
+        }
         if (access !== 'automatic' && map.scope.exploration === 'full') throw new Error('Choose quick or all controls for guided exploration.')
         if (previous?.authenticated && access !== 'signed-in') throw new Error('Sign in to refresh this map.')
         if (access === 'signed-in') checkStartAddress(map.url)
@@ -222,6 +242,8 @@ export async function serve(port: number, library = new Library(), sourceFolder?
       }
       if (pathname === '/api/replay') {
         const map = await library.map(input.map)
+        if (map.imported || hosted && (map.authenticated || map.formPlan || map.scope.appPostPaths))
+          throw new Error('Replay is unavailable for this run.')
         if (needsCli(map)) throw new Error('Replay this map with its original CLI options.')
         const forms = input.forms === undefined ? undefined : parseForms(input.forms, map.url)
         if ((forms && formSummary(forms).digest) !== map.formPlan?.digest)
@@ -250,21 +272,30 @@ export async function serve(port: number, library = new Library(), sourceFolder?
     }
     json(res, 404, { error: 'Not found' })
   }
-  const server = createServer((req, res) => {
-    void handle(req, res).catch(error => {
-      if (error.code === 'ENOENT') return json(res, 404, { error: 'Map or file not found.' })
-      json(res, 400, { error: readableError(error) })
-    })
-  })
-  server.listen(port, '127.0.0.1')
-  await once(server, 'listening')
-  origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
   function abort(preserveScan = false) {
     planning?.abort()
     if (preserveScan && job?.status === 'running' && job.snapshot && canPause(job.snapshot)) job.pausing = true
     else controller?.abort()
   }
-  return { origin, server, abort }
+  return {
+    abort, busy: () => job?.status === 'running', planning: () => !!planning,
+    handle(req: IncomingMessage, res: ServerResponse) {
+      return handle(req, res).catch(error => {
+        if (error.code === 'ENOENT') return json(res, 404, { error: 'Map or file not found.' })
+        json(res, 400, { error: readableError(error) })
+      })
+    },
+  }
+}
+
+export async function serve(port: number, library = new Library(), sourceFolder?: string) {
+  const server = createServer()
+  server.listen(port, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  const session = createSession(library, origin, sourceFolder)
+  server.on('request', session.handle)
+  return { origin, server, abort: session.abort }
 }
 
 export async function start(port: number, sourceFolder?: string) {

@@ -1,22 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertCircle, ChevronDown, CircleHelp, Download, GitCompareArrows, Grid2X2, History,
-  Info, LoaderCircle, Monitor, Moon, Network, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, Sun, X, ChartPie, FolderOpen, ArrowUpRight } from 'lucide-react'
+  Info, LoaderCircle, Monitor, Moon, Network, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, Sun, X, ChartPie, FolderOpen } from 'lucide-react'
 import { canPause, countMap, needsCli, pathInventory, type Job, type Replay, type Snapshot, type Step, type Summary } from '../src/model.ts'
 import '@xyflow/react/dist/style.css'
 import type { GraphMemory } from './Graph.tsx'
 import { MapDetails, StartPage } from './MapDetails.tsx'
-import { date, forgetMap, frames, hosted, isExample, listMaps, loadExample, loadMap, Modal, openFiles, readAddress, request, stateAddress } from './shared.tsx'
+import { date, frames, hosted, importFile, listMaps, loadMap, Modal, readAddress, request, stateAddress } from './shared.tsx'
 import { FormFile, Guide, LocalSetup, readForms, Setup, Welcome, type Start } from './Setup.tsx'
 import { ExportDialog } from './Review.tsx'
 import { Inspector, PathBar, ReplayDialog } from './Inspector.tsx'
 import { Guided, JourneySearch } from './Guided.tsx'
 import { Changes, HistoryDialog, StateIndex, StateList } from './Versions.tsx'
-import './style.css'
 
 const Graph = lazy(() => import('./Graph.tsx').then(module => ({ default: module.Graph })))
 
-type Dialog = 'new' | 'refresh' | 'history' | 'guide' | 'info' | 'forms' | 'journey' | 'export' | 'local'
+type Dialog = 'new' | 'refresh' | 'history' | 'guide' | 'info' | 'forms' | 'journey' | 'export' | 'local' | 'import'
 type View = 'Map' | 'States' | 'Changes'
 type Selection = { id: string; path?: Step[]; step?: number; source?: Snapshot }
 const homeView = (): View => matchMedia('(max-width: 670px)').matches ? 'States' : 'Map'
@@ -41,7 +39,7 @@ function ThemeSwitch() {
   }}>{dark ? <Sun/> : <Moon/>}</button>
 }
 
-function App() {
+export default function App({ profile }: { profile?: ReactNode }) {
   const [history, setHistory] = useState<Summary[]>([])
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [before, setBefore] = useState<Snapshot>()
@@ -64,7 +62,7 @@ function App() {
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
-  const filePicker = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File>()
   const sequence = useRef(0)
   const busy = !!job || pending
   const mapping = job?.type === 'map'
@@ -82,7 +80,7 @@ function App() {
   const inspecting = !!selected && !minimized
   const versions = history.filter(s => s.project === map?.project)
   const version = (id: string) => versions.length - versions.findIndex(m => m.id === id)
-  const close = () => { setDialog(undefined); setInitialUrl(undefined); setFormError('') }
+  const close = () => { setDialog(undefined); setInitialUrl(undefined); setFormError(''); setFile(undefined) }
   const details = () => setDialog('info')
   const onError = (e: unknown) => setError(e instanceof Error ? e.message : 'Could not reach Faunus.')
   const select = useCallback((id: string, path?: Step[], source?: Snapshot) => {
@@ -135,7 +133,7 @@ function App() {
       else { setMapSelection(undefined); setTrace(undefined) }
       if (target && !active) {
         window.history.replaceState(null, '', location.pathname)
-        setNotice(hosted ? 'Reopen the map file to review this run.' : 'That map is no longer available.')
+        setNotice('That map is no longer available.')
       } else {
         if (section && !state && !openDetails && !compare) setNotice('That path doesn’t match the saved map.')
         const hash = active ? '#' + active.id : ''
@@ -164,13 +162,6 @@ function App() {
       void show(location.hash.slice(1))
     }
     window.addEventListener('hashchange', openAddress)
-    if (hosted) {
-      void loadExample().then(exampleId => {
-        if (!location.hash) window.history.replaceState(null, '', '#' + exampleId)
-        openAddress()
-      }).catch(e => { onError(e); openAddress() })
-      return () => window.removeEventListener('hashchange', openAddress)
-    }
     openAddress()
     void request<{ model?: string }>('planner').then(result => setModel(result.model)).catch(() => {})
     request<Job | null>('job').then(j => {
@@ -240,7 +231,7 @@ function App() {
           const remapped = !!current.snapshot.previous && !current.snapshot.resumable
           await show(current.snapshot.id, remapped ? 'Changes' : undefined)
           setNotice(current.snapshot.resumable ? 'Scan paused · Progress saved' :
-            current.snapshot.resumedAt ? 'Scan saved' : remapped ? 'New version saved' : 'Map saved locally')
+            current.snapshot.resumedAt ? 'Scan saved' : remapped ? 'New version saved' : hosted ? 'Project saved' : 'Map saved locally')
         } else if (current.replay) setTrace(current.replay)
         setJob(undefined)
       } catch (e) { if (active) { onError(e); setJob(undefined) } }
@@ -276,23 +267,23 @@ function App() {
   const stop = () => { void request('stop', { job: job?.id }).catch(onError) }
   const pause = () => { void request('pause', { job: job?.id }).catch(onError) }
   const resume = () => { close(); void launch('resume', { map: map?.id }) }
-  async function importMaps(files: File[]) {
-    if (!files.length) return
-    setError('')
+  async function upload() {
+    if (!file) return
     setPending(true)
+    setFormError('')
     try {
-      const id = await openFiles(files)
+      const { id } = await importFile(file)
+      close()
       await show(id)
-      setNotice('Opened in this tab only')
-    } catch (e) { onError(e) }
+      setNotice('Run saved in your workspace')
+    } catch (e) { setFormError((e as Error).message) }
     finally { setPending(false) }
   }
   async function remove(removeId: string) {
     try {
-      if (hosted) forgetMap(removeId)
-      else await request('remove', { id: removeId })
+      await request('remove', { id: removeId })
       await show(snapshot?.id === removeId ? undefined : snapshot?.id)
-      setNotice(hosted ? 'Map closed' : 'Snapshot deleted')
+      setNotice('Snapshot deleted')
     } catch (e) { onError(e) }
   }
 
@@ -301,7 +292,7 @@ function App() {
   const pathCount = inventory && inventory.visited + ' of ' + inventory.total + ' known paths'
   const refreshTarget = inspecting ? inspected : map
   const cliRefresh = refreshTarget && needsCli(refreshTarget)
-  const refresh = () => setDialog(hosted ? 'local' : 'refresh')
+  const refresh = () => setDialog('refresh')
   const stopped = counts ? counts.failed + counts.ambiguous : 0
   const partial = !!(counts?.limited || stopped || inventory?.missing.length || map?.resumable)
   const tabs = map && <nav className="tabs" aria-label="Views">
@@ -343,7 +334,7 @@ function App() {
       {!map && <span className="where">Workspace</span>}
       {map && <div className="project-slot">
         <button className="project" title="Saved maps and versions" onClick={() => setDialog('history')} disabled={busy}>
-          <strong>{map.name}</strong>{!mapping && <><ChevronDown/><span>{isExample(map.id) && <span className="example-label">Example · </span>}v{version(map.id)}</span></>}
+          <strong>{map.name}</strong>{!mapping && <><ChevronDown/><span>{map.imported && 'Imported · '}v{version(map.id)}</span></>}
         </button>
       </div>}
       {tabs}
@@ -351,31 +342,22 @@ function App() {
         <ThemeSwitch/>
         {!map && !!history.length && <button className="text-button" aria-label="All versions" title="All versions" onClick={() => setDialog('history')}><History/><span>All versions</span></button>}
         <button className="text-button" aria-label="How Faunus works" title="How Faunus works" onClick={() => setDialog('guide')}><CircleHelp/><span>Guide</span></button>
-        {hosted ? <>
-          <input type="file" ref={filePicker} hidden multiple accept=".json,application/json" onChange={e => {
-            void importMaps(Array.from(e.target.files || []))
-            e.target.value = ''
-          }}/>
-          {map && <>
-            <button className="secondary refresh" onClick={() => filePicker.current?.click()} title="Open a map with screenshots" aria-label="Open map file" disabled={busy}>
-              <FolderOpen/><span>Open file</span></button>
-            <button className="primary local-link" onClick={() => setDialog('local')}><span>Scan locally</span><ArrowUpRight/></button>
-          </>}
-        </> : mapping ? <>
+        {mapping ? <>
           {map && canPause(map) && <button className="secondary" onClick={pause} disabled={job.pausing}>
             <Pause/>{job.pausing ? 'Pausing…' : 'Pause'}</button>}
           <button className="secondary" onClick={stop} title="Discard this run"><Square/>Stop</button>
         </> : map && <>
           <button className="icon" title="Export map" aria-label="Export map" onClick={() => setDialog('export')}><Download/></button>
-          <button className="secondary refresh" onClick={refresh} aria-label="Refresh map" disabled={busy || cliRefresh}
+          {!refreshTarget?.imported && <button className="secondary refresh" onClick={refresh} aria-label="Refresh map" disabled={busy || cliRefresh}
             title={cliRefresh ? 'Refresh using the original CLI options' : 'Refresh map'}>
-            <RefreshCw/><span>{refreshTarget && refreshTarget !== map ? 'Refresh v' + version(refreshTarget.id) : 'Refresh map'}</span></button>
-          <button className="primary dark" aria-label="New map" disabled={busy} onClick={() => setDialog('new')}><Plus/><span>New map</span></button>
+            <RefreshCw/><span>{refreshTarget && refreshTarget !== map ? 'Refresh v' + version(refreshTarget.id) : 'Refresh map'}</span></button>}
+          <button className="primary dark" aria-label={hosted ? 'New project' : 'New map'} disabled={busy} onClick={() => setDialog('new')}><Plus/><span>{hosted ? 'New project' : 'New map'}</span></button>
         </>}
+        {profile}
       </div>
     </header>
     {loading ? <div className="waiting"><LoaderCircle className="spin"/>Opening your maps</div> :
-      !map || !counts ? <Welcome start={start} pending={pending} history={history} openMap={show} openFile={() => filePicker.current?.click()} local={() => setDialog('local')}/> :
+      !map || !counts ? <Welcome start={start} pending={pending} history={history} openMap={show} openFile={() => setDialog('import')} create={() => setDialog('new')} local={() => setDialog('local')}/> :
       <div className={'workspace' + (inspecting ? ' with-inspector' : '') + (sidebar ? ' with-index' : '')}>
         {sidebar && <>
           <button className="index-dismiss" aria-label="Close index" onClick={() => setIndexOpen(false)}/>
@@ -423,12 +405,27 @@ function App() {
             stepTo={stepTo} run={run} busy={busy} version={version(inspected.id)}/>}
         </div>
       </div>}
+    {dialog === 'import' && <Modal title="Import a run" close={() => { if (!pending) close() }}>
+      <div className="setup">
+        <p className="sub">Choose a Faunus export with screenshots. Import another version of the same project to compare them.</p>
+        <label className="field">Map file · up to 32 MB
+          <input type="file" accept=".json,application/json" disabled={pending} onChange={e => {
+            setFile(e.target.files?.[0]); setFormError('')
+          }}/>
+        </label>
+        <p className="warning fineprint">Uploading saves screenshots, URLs, labels and any captured source paths on the Faunus server in your private workspace. Review the file for sensitive data first. Imported runs are read-only.</p>
+        {formError && <p className="error-text" role="alert">{formError}</p>}
+        <button className="primary large" disabled={!file || pending} onClick={upload}>
+          {pending ? <LoaderCircle className="spin"/> : <FolderOpen/>}{pending ? 'Uploading…' : 'Upload and save run'}
+        </button>
+      </div>
+    </Modal>}
     {dialog === 'local' && <LocalSetup close={close}/>}
     {dialog === 'export' && map && <ExportDialog map={map} close={close}/>}
     {dialog === 'guide' && <Guide close={close}/>}
     {dialog === 'journey' && map && <JourneySearch map={map} initial={query} model={model} close={close}
       inspect={id => { close(); setQuery(''); select(id) }}/>}
-    {(dialog === 'new' || dialog === 'refresh') && <Modal title={dialog === 'new' ? 'New map' : 'Refresh map · v' + version(refreshTarget!.id)} close={close}>
+    {(dialog === 'new' || dialog === 'refresh') && <Modal title={dialog === 'new' ? hosted ? 'New project' : 'New map' : 'Refresh map · v' + version(refreshTarget!.id)} close={close}>
       <Setup start={start} pending={pending} compact initialUrl={dialog === 'new' ? initialUrl : undefined}
         previous={dialog === 'refresh' ? refreshTarget : undefined} error={formError}/>
     </Modal>}
@@ -457,5 +454,3 @@ function App() {
       {error && <AlertCircle/>}<span>{error || notice}</span><button aria-label="Dismiss" onClick={() => { setError(''); setNotice('') }}><X/></button></div>}
   </div>
 }
-
-createRoot(document.getElementById('root')!).render(<App/>)

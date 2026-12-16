@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  define: { 'process.env.NEXT_PUBLIC_FAUNUS_HOSTED': JSON.stringify('0') },
   build: {
     license: { fileName: 'third-party-licenses.md' },
     rolldownOptions: {

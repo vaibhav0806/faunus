@@ -6,14 +6,16 @@ import { RateLimitError, summaryOf, type RateLimit, type Screen, type Snapshot, 
 import { discover, replay, type MappingOptions } from './mapper.ts'
 
 export function isId(value: string) {
-  return /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(value)
+  return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(value)
 }
 
 export class Library {
   root: string
+  cooldownRoot: string
 
-  constructor(root = process.env.FAUNUS_HOME || process.env.STATEWALK_HOME || (existsSync('.statewalk') ? '.statewalk' : '.faunus')) {
+  constructor(root = process.env.FAUNUS_HOME || process.env.STATEWALK_HOME || (existsSync('.statewalk') ? '.statewalk' : '.faunus'), cooldownRoot = root) {
     this.root = resolve(root)
+    this.cooldownRoot = resolve(cooldownRoot)
   }
 
   folder(id: string) {
@@ -45,7 +47,7 @@ export class Library {
 
   private async withCooldown<T>(url: string, work: (onRateLimit: (limit: RateLimit) => void) => Promise<T>) {
     const key = createHash('sha256').update(new URL(url).origin).digest('hex')
-    const file = join(this.root, '.retry-' + key)
+    const file = join(this.cooldownRoot, '.retry-' + key)
     const until = await readFile(file, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error
     })

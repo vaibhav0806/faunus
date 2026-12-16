@@ -1,0 +1,149 @@
+name: faunus
+x-private: &private
+  restart: unless-stopped
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  pids_limit: 100
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+
+services:
+  faunus:
+    image: nginx:alpine
+    restart: unless-stopped
+    volumes:
+      - ../faunus/dist:/usr/share/nginx/html:ro
+      - ../faunus/site.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [web]
+    networks: [ingress, front]
+
+  web:
+    <<: *private
+    build: { context: .., dockerfile: deploy/Dockerfile, target: web }
+    env_file:
+      - ${FAUNUS_ROOT:?}/private/db.env
+      - ${FAUNUS_ROOT}/private/web.env
+      - ${FAUNUS_ROOT}/private/oauth.env
+    environment:
+      BETTER_AUTH_URL: https://faunus.0xvaibhav.com
+      FAUNUS_API_URL: http://api:8080
+      NODE_OPTIONS: --max-old-space-size=520
+    mem_limit: 768m
+    cpus: 1.5
+    networks:
+      front:
+        aliases: [faunus-private-web]
+      api:
+      database:
+      oauth:
+
+  api:
+    <<: *private
+    image: faunus-api:local
+    build: { context: .., dockerfile: deploy/Dockerfile, target: api }
+    env_file:
+      - ${FAUNUS_ROOT}/private/db.env
+      - ${FAUNUS_ROOT}/private/api.env
+      - ${FAUNUS_ROOT}/private/worker.env
+      - ${FAUNUS_ROOT}/private/network.env
+    environment:
+      FAUNUS_LISTEN: :8080
+      FAUNUS_WORKER_URL: http://worker:8440
+      FAUNUS_HOME: /evidence
+      GOMEMLIMIT: 320MiB
+    mem_limit: 448m
+    cpus: 1
+    volumes:
+      - ${FAUNUS_ROOT}/evidence:/evidence
+    networks: [api, database, jobs]
+
+  worker:
+    <<: *private
+    build: { context: .., dockerfile: deploy/Dockerfile, target: worker }
+    env_file:
+      - ${FAUNUS_ROOT}/private/worker.env
+      - ${FAUNUS_ROOT}/private/browser.env
+    environment:
+      FAUNUS_HOME: /evidence
+      FAUNUS_BIND: job-listener
+      FAUNUS_BROWSER_URL: http://browser:3120
+      FAUNUS_ORIGIN: https://faunus.0xvaibhav.com
+      FAUNUS_MODEL: qwen2.5:1.5b
+      NODE_OPTIONS: --max-old-space-size=400
+    mem_limit: 640m
+    cpus: 1
+    stop_grace_period: 45s
+    volumes:
+      - ${FAUNUS_ROOT}/evidence:/evidence
+    networks:
+      jobs:
+        aliases: [job-listener]
+      browser:
+      ai:
+
+  browser:
+    <<: *private
+    build: { context: .., dockerfile: deploy/Dockerfile, target: browser }
+    env_file: ["${FAUNUS_ROOT}/private/browser.env"]
+    environment:
+      FAUNUS_BIND: 0.0.0.0
+      FAUNUS_PROXY: http://egress:8081
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=${FAUNUS_ROOT}/private/seccomp.json
+    init: true
+    tmpfs:
+      - /tmp:size=384m,mode=1777
+    shm_size: 384m
+    mem_limit: 1408m
+    cpus: 1.8
+    pids_limit: 220
+    networks: [browser]
+
+  egress:
+    <<: *private
+    image: faunus-api:local
+    command: [egress]
+    env_file: ["${FAUNUS_ROOT}/private/network.env"]
+    environment:
+      FAUNUS_LISTEN: :8081
+    mem_limit: 160m
+    cpus: 0.75
+    networks: [browser, internet]
+
+  ollama:
+    <<: *private
+    image: ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 90s
+      OLLAMA_MAX_QUEUE: "2"
+    volumes:
+      - ollama:/root/.ollama
+    mem_limit: 2304m
+    cpus: 2
+    networks: [ai]
+
+volumes:
+  ollama:
+    external: true
+    name: faunus_ollama
+
+networks:
+  ingress:
+    external: true
+    name: tech-digest-net
+  database:
+    external: true
+    name: database
+  front: { internal: true }
+  api: { internal: true }
+  jobs: { internal: true }
+  browser: { internal: true }
+  ai: { internal: true }
+  oauth: {}
+  internet: {}

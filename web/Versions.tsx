@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, History, RefreshCw, Search, Share2, Sparkles, Trash2, X } from 'lucide-react'
 import { controlLabel, needsCli, pathLabels, titleOf, type Snapshot, type Step, type Summary } from '../src/model.ts'
 import { compareViews, groupNavigation } from '../src/compare.ts'
-import { caption, date, hosted, isExample, loadMap, Modal, route, shot } from './shared.tsx'
+import { caption, date, hosted, loadMap, Modal, route, shot } from './shared.tsx'
 import type { Difference } from './Evidence.tsx'
 import { ReviewDialog } from './Review.tsx'
 
@@ -80,8 +80,8 @@ export function HistoryDialog({ history, active, openMap, remove, close }: {
   history: Summary[]; active?: string; openMap: (id: string) => void; remove: (id: string) => void; close: () => void
 }) {
   const [confirm, setConfirm] = useState<string>()
-  return <Modal title={hosted ? 'Maps in this tab' : 'Saved maps'} close={close}>
-    {hosted && <p className="sub">Opened files stay in this tab until you close them or reload the page.</p>}
+  return <Modal title={hosted ? 'Project history' : 'Saved maps'} close={close}>
+    {hosted && <p className="sub">Deleting a run also removes its screenshots from your workspace.</p>}
     <div className="history">
       {history.map((row, i) => <div key={row.id} className="history-entry">
         {confirm === row.id ? <div className="remove-confirm">
@@ -91,10 +91,9 @@ export function HistoryDialog({ history, active, openMap, remove, close }: {
         </div> : <>
           <button className="history-row" onClick={() => openMap(row.id)}>
             <span className="history-icon">{row.id === active ? <Check/> : <History/>}</span>
-            <span><b>{row.name}</b><small>{date(row.createdAt)} · {row.authenticated ? 'Signed in · ' : row.guided ? 'Guided · ' : ''}{row.viewport && row.viewport + ' · '}{row.count} {row.count === 1 ? 'state' : 'states'} · v{history.slice(i).filter(m => m.project === row.project).length}</small></span>
+            <span><b>{row.name}</b><small>{date(row.createdAt)} · {row.imported ? 'Imported · ' : row.authenticated ? 'Signed in · ' : row.guided ? 'Guided · ' : ''}{row.viewport && row.viewport + ' · '}{row.count} {row.count === 1 ? 'state' : 'states'} · v{history.slice(i).filter(m => m.project === row.project).length}</small></span>
           </button>
-          {hosted ? !isExample(row.id) && <button className="icon" title="Close file" aria-label={'Close file ' + row.name} onClick={() => remove(row.id)}><X/></button> :
-          <button className="icon" title="Delete snapshot" aria-label={'Delete snapshot of ' + row.name} onClick={() => setConfirm(row.id)}><Trash2/></button>}
+          <button className="icon" title="Delete snapshot" aria-label={'Delete snapshot of ' + row.name} onClick={() => setConfirm(row.id)}><Trash2/></button>
         </>}
       </div>)}
       {!history.length && <p className="sub">You haven’t saved any maps yet.</p>}
@@ -185,9 +184,9 @@ export function Changes({ map, before, refresh, select, version, versions, summa
       <p>Open a later version to compare it with an earlier capture.</p>
       <button className="primary" onClick={openLatest}>Open v{versions.length} comparison<ArrowRight/></button>
     </> : <>
-      <p>{hosted ? 'Open two map files from the same project, then select the newer run to compare them.' : needsCli(map) ? 'Refresh with the original CLI options to compare versions.' :
+      <p>{map.imported ? 'Import another run of this project, then open the newer version to compare them.' : needsCli(map) ? 'Refresh with the original CLI options to compare versions.' :
         'Refresh this map to compare the current app with this snapshot.'}</p>
-      {!hosted && !needsCli(map) && <button className="primary" onClick={refresh}><RefreshCw/>Refresh map</button>}</>}
+      {!map.imported && !needsCli(map) && <button className="primary" onClick={refresh}><RefreshCw/>Refresh map</button>}</>}
     {error && <p role="alert">{error}</p>}{summary}</div>
   const shared = groupNavigation(diff.changed).filter(([, changes]) => changes.length > 1)
   return <div className="comparison">

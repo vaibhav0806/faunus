@@ -1,0 +1,31 @@
+.signin { display: grid; place-items: center; min-height: 100dvh; padding: 82px 24px 64px; overflow: auto; background: var(--bg) }
+.signin .brand { display: inline-flex; align-items: center; position: absolute; left: clamp(22px, 4vw, 64px); top: 28px; color: inherit; text-decoration: none }
+.signin section { width: min(100%, 372px) }
+.signin-print { aspect-ratio: 1.86; margin-bottom: 30px; background: url('../../faunus/media/ridge.webp') center top / cover no-repeat; border-bottom: 1px solid var(--accent) }
+:root[data-theme=dark] .signin-print { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen }
+.signin h1 { font: 520 clamp(34px, 6vw, 42px)/1.07 var(--display); letter-spacing: -.05em }
+.signin p { color: var(--muted); font-size: 17px; margin: 12px 0 26px; text-wrap: pretty }
+.signin .primary { width: 100%; height: 48px; gap: 12px; justify-content: flex-start; border-radius: 8px }
+.signin .primary svg { width: 20px; height: 20px }
+.signin .primary svg:last-child { margin-left: auto; transition: transform .2s }
+.signin .primary:hover svg:last-child { transform: translateX(3px) }
+.signin small, .account-menu small { display: flex; gap: 6px; align-items: center; color: var(--muted); margin-top: 15px; font-size: 13px }
+.signin small svg, .account-menu small svg { height: 14px; width: 14px; flex-shrink: 0 }
+.signin .error-text { color: var(--error); font-size: 14px; margin-bottom: 12px }
+.profile { position: relative; flex: none; margin-left: 5px }
+.profile summary { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-weight: 650; border: 1px solid var(--highlight); color: var(--accent); background: var(--wash); cursor: pointer; list-style: none }
+.profile summary::-webkit-details-marker { display: none }
+.profile summary:hover, .profile[open] summary { border-color: var(--accent) }
+.account-menu { position: absolute; z-index: 30; right: 0; top: calc(100% + 10px); width: min(270px, 90vw); padding: 16px; background: var(--bg); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 9px; overflow-wrap: anywhere }
+.account-menu span { display: block; color: var(--muted); font-size: 13px }
+.account-menu small { padding-bottom: 14px; margin-bottom: 8px; border-bottom: 1px solid var(--border) }
+.account-menu button { width: 100%; justify-content: flex-start }
+@media (max-width: 460px) {
+  .hosted .where, .hosted .topbar:has(.project) .theme { display: none }
+  .hosted .profile { margin-left: 2px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signin .primary:hover svg:last-child { transform: none }
+}
+.signin .primary.dark svg:first-child { background: transparent; padding: 0; transform: none; color: inherit; width: 20px; height: 20px }
+.signin .primary.dark svg:last-child { margin-left: auto }
