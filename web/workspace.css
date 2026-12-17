@@ -300,6 +300,9 @@ img.mobile { object-fit: contain; background: var(--panel) }
   .canvas-tools { left: 12px; bottom: 12px }
   .compact-index { left: 12px; top: 12px; max-width: calc(100% - 24px) }
   .progress { max-width: calc(100% - 20px); top: 12px }
+  .progress.background { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px }
+  .progress.background svg { grid-row: span 2 }
+  .progress.background + .scroll-view { padding-top: 88px }
   .scroll-view { padding: 20px 16px 36px }
   .list-top { gap: 12px; margin-bottom: 16px }
   .card-grid { gap: 14px }

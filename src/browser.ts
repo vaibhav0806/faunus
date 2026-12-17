@@ -8,6 +8,7 @@ import type { FormCase, FormPlan } from './forms.ts'
 export { RateLimitError, retryWindow } from './model.ts'
 
 export class BrowserVerification extends Error {}
+export class BrowserUnavailable extends Error {}
 
 // Request routing disables Chromium's normal cache. Share only explicitly public,
 // immutable files within this scan. Documents and app data always go to the site.
@@ -80,7 +81,7 @@ async function hostedBrowser(signal?: AbortSignal) {
     return { browser, release }
   } catch {
     await release()
-    throw new Error('Could not start the isolated browser. Try again in a moment.')
+    throw new BrowserUnavailable('Could not start the isolated browser. Try again in a moment.')
   }
 }
 

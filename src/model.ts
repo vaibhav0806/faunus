@@ -19,7 +19,8 @@ export const limits = {
 } as const
 
 export const fullDefaults: Scope = { ...defaults, exploration: 'full', maxStates: 200, maxDepth: 10, maxActions: 200 }
-export const hostedStates = 100
+export const hostedStates = 500
+export const hostedHours = 2
 export const fullLimits = { ...limits, maxStates: [1, 300], maxDepth: [0, 20], maxActions: [1, 200] } as const
 
 export function isLoopback(url: URL) {
@@ -196,6 +197,7 @@ export type Snapshot = {
     appPosts?: { operation: string; status: number | 'blocked'; count: number }[]
   }
   rateLimit?: RateLimit
+  background?: boolean
   stopReason?: string
   resumable?: boolean
   resumedAt?: string
@@ -253,6 +255,8 @@ export type Job = {
   prompt?: Prompt & { id: string }
   progressId?: string
   pausing?: boolean
+  phase?: 'queued' | 'scanning' | 'waiting' | 'stopping'
+  retryAt?: number
 }
 
 export function titleOf(state: Screen) {

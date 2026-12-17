@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronDown, Clock3, Play } from 'lucide-react'
 import { linkParameterChanges } from '../src/compare.ts'
-import { controlLabel, countMap, describeAmbiguity, groupReasons, interactionCoverage, needsCli, pageDifferences, pathInventory, pathLabels, routeCoverage, sharedNavigation, stoppedAt, suggestedInterval, titleOf, type ReasonGroup, type Snapshot } from '../src/model.ts'
+import { controlLabel, countMap, describeAmbiguity, groupReasons, hostedHours, hostedStates, interactionCoverage, needsCli, pageDifferences, pathInventory, pathLabels, routeCoverage, sharedNavigation, stoppedAt, suggestedInterval, titleOf, type Job, type ReasonGroup, type Snapshot } from '../src/model.ts'
 import { date, hosted, Modal, route, shot } from './shared.tsx'
 
 function explain(reason: string, map: Snapshot, before?: Snapshot) {
@@ -44,6 +44,9 @@ function explain(reason: string, map: Snapshot, before?: Snapshot) {
     'This control was present in the saved view. It no longer matched when Faunus retraced the path. This can happen on a changing feed.']
   if (reason === 'Control limit') return ['Control limit · ' + map.scope.maxActions + ' per state',
     'These controls were beyond the limit for their state. The same control can appear in several states.']
+  if (reason === 'Scan time budget') return ['Time budget reached', 'Faunus spent ' + hostedHours + ' hours scanning. Queue and retry delays are excluded.']
+  if (reason === 'Workspace storage limit') return [reason, 'Delete an older map to free up space, then resume this scan.']
+  if (reason === 'Stopped') return ['Scan stopped', 'You ended this scan before Faunus tried these controls.']
   if (reason === 'State limit') return ['State limit · ' + map.scope.maxStates + (map.scope.maxStates === 1 ? ' state' : ' states'),
     'The map reached its state limit before Faunus could record the results of these controls.']
   if (reason === 'Start page rate limit') return ['Stopped after HTTP 429',
@@ -247,12 +250,13 @@ function Addresses({ map, browse }: { map: Snapshot; browse: (id: string) => voi
   </section>
 }
 
-export function MapDetails({ map, before, close, browse, prepare, refresh, resume, busy, mapping }: {
+export function MapDetails({ map, before, close, browse, prepare, refresh, resume, busy, job }: {
   map: Snapshot; before?: Snapshot; close: () => void; browse: (state?: string) => void
-  refresh: () => void; resume: () => void; busy: boolean; mapping: boolean
+  refresh: () => void; resume: () => void; busy: boolean; job?: Job
   prepare: (url: string) => void
 }) {
   const counts = countMap(map)
+  const mapping = job?.type === 'map'
   const ambiguous = groupReasons(map, 'ambiguous').map(group => describeAmbiguity(map, group))
   const separateLinks = ambiguous.every(group => group.navigationPair)
   const failures = groupReasons(map, 'failed')
@@ -281,11 +285,22 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
     <div className="info">
       <p className="break">{map.url}</p>
       <p className="status-line"><Clock3/>{date(map.createdAt)} · {map.scope.viewport} · {mapping ? 'In progress' : (map.durationMs / 1000).toFixed(1) + 's'}</p>
+      {hosted && mapping && map.scope.exploration === 'full' && <section className="resume-scan">
+        <h3>{job.phase === 'scanning' ? 'Scanning in the background' : job.message}</h3>
+        {job.retryAt && <p>Faunus will retry automatically after {new Date(job.retryAt).toLocaleString()}.</p>}
+        <p>You can close this tab. Pause saves your place for later. Stop ends the scan and keeps your captures.</p>
+      </section>}
       {map.resumable && !mapping && !map.imported && <section className="resume-scan">
         <h3>{map.stopReason === 'Paused' ? 'Scan paused' : map.stopReason === 'Interrupted' ? 'Progress recovered' : 'Paused · ' + map.stopReason}</h3>
-        <p>Resume checks saved views as it retraces each path. If a view has changed, refresh to start a separate version.</p>
+        {hosted && !map.background && <p>Resume once to continue this map in the background, up to {hostedStates} states or {hostedHours} hours of scanning in total.</p>}
+        <p>Faunus checks saved views as it retraces each path. If a view has changed, refresh to start a separate version.</p>
         <button className="primary" disabled={busy || cooling} onClick={resume}><Play/>
           {cooling ? 'Resume after ' + new Date(map.rateLimit!.retryAt).toLocaleTimeString() : 'Resume scan'}</button>
+      </section>}
+      {!mapping && map.background && !map.resumable && map.stopReason && <section className="rate-notice">
+        <h3>{map.stopReason === 'State limit' ? 'State limit reached' : map.stopReason === 'Scan time budget' ? 'Time budget reached' :
+          map.stopReason === 'Stopped' ? 'Scan stopped' : map.stopReason}</h3>
+        <p>Faunus kept the captured states. Some paths remain unexplored.</p>
       </section>}
       <Coverage map={map} browse={browse}/>
       <Addresses map={map} browse={browse}/>
@@ -384,9 +399,9 @@ export function MapDetails({ map, before, close, browse, prepare, refresh, resum
         'Network requests blocked by Faunus': map.requestsBlocked }).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {!!map.requestsBlocked && <p className="sub">Blocked requests are counted separately. One page can make several requests, including background traffic.</p>}
-      <p className="sub">Up to {map.scope.maxStates} states{map.scope.exploration === 'full' && ' per run'}, {map.scope.maxDepth} clicks deep, {map.scope.maxActions} controls per state. Minimum wait of {map.scope.waitMs} ms after each step.</p>
+      <p className="sub">Up to {map.scope.maxStates} states{map.background ? ' or ' + hostedHours + ' hours of scanning' : map.scope.exploration === 'full' && ' per run'}, {map.scope.maxDepth} clicks deep, {map.scope.maxActions} controls per state. Minimum wait of {map.scope.waitMs} ms after each step.</p>
       {map.traffic && <p className="sub">{pace ? 'One path at a time, with at least ' + pace + (pace === 1 ? ' second' : ' seconds') + ' between starts.' : map.guided || map.authenticated ? 'One path at a time.' : 'Up to three local paths at once.'}</p>}
-      {map.stopReason && !map.resumable && map.stopReason !== 'Finished during review' && <p className="warning">{map.stopReason} reached. Some paths haven’t been explored.</p>}
+      {!map.background && map.stopReason && !map.resumable && map.stopReason !== 'Finished during review' && <p className="warning">{map.stopReason} reached. Some paths haven’t been explored.</p>}
       {!!(counts.limited || counts.grouped) && canRefresh && !rateLimited &&
         <button className="primary" onClick={refresh}>Review scan settings</button>}
       <button className="secondary" onClick={() => browse()}>Browse states <ArrowRight/></button>

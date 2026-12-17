@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertCircle, ChevronDown, CircleHelp, Download, GitCompareArrows, Grid2X2, History,
-  Info, LoaderCircle, Monitor, Moon, Network, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, Sun, X, ChartPie, FolderOpen } from 'lucide-react'
+  Clock3, Info, LoaderCircle, Monitor, Moon, Network, PanelLeft, Pause, Plus, RefreshCw, Route, Smartphone, Square, Sun, X, ChartPie, FolderOpen } from 'lucide-react'
 import { canPause, countMap, needsCli, pathInventory, type Job, type Replay, type Snapshot, type Step, type Summary } from '../src/model.ts'
 import '@xyflow/react/dist/style.css'
 import type { GraphMemory } from './Graph.tsx'
@@ -55,6 +55,7 @@ export default function App({ profile }: { profile?: ReactNode }) {
   const [query, setQuery] = useState('')
   const [indexOpen, setIndexOpen] = useState(() => !narrow())
   const [job, setJob] = useState<Job>()
+  const [reconnecting, setReconnecting] = useState(false)
   const [model, setModel] = useState<string>()
   const [trace, setTrace] = useState<Replay>()
   const [pending, setPending] = useState(false)
@@ -67,6 +68,9 @@ export default function App({ profile }: { profile?: ReactNode }) {
   const busy = !!job || pending
   const mapping = job?.type === 'map'
   const map = mapping ? job.snapshot : snapshot
+  const background = hosted && mapping && map && canPause(map)
+  const queued = job?.phase === 'queued'
+  const retry = job?.retryAt && new Date(job.retryAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })
   const inspected = selection?.source || map
   const destination = useMemo(() => {
     const state = inspected?.states.find(s => s.id === selection?.id)
@@ -153,21 +157,38 @@ export default function App({ profile }: { profile?: ReactNode }) {
   }, [map, inspected, inspecting, selected, dialog, mapping, view])
 
   useEffect(() => {
+    let attempt = 0
+    let retry: ReturnType<typeof setTimeout>
+    async function reconnect(token: number, failures = 0) {
+      try {
+        const current = await request<Job | null>('job')
+        if (token !== attempt || current?.status !== 'running') return
+        if (current.type === 'map') {
+          setView(homeView())
+          setMapSelection(undefined)
+          setComparisonSelection(undefined)
+          setJob(current)
+        } else if (current.replayMap === location.hash.slice(1).split('/')[0]) setJob(current)
+      } catch (error) {
+        if (token !== attempt) return
+        if (!hosted || failures >= 4) return onError(error)
+        retry = setTimeout(() => reconnect(token, failures + 1), 1000 * 2 ** failures)
+      }
+    }
     const openAddress = () => {
+      const token = ++attempt
+      clearTimeout(retry)
       setLoading(true)
       setSnapshot(undefined)
       setDialog(undefined)
       setTrace(undefined)
       setJob(undefined)
-      void show(location.hash.slice(1))
+      void show(location.hash.slice(1)).then(() => reconnect(token))
     }
     window.addEventListener('hashchange', openAddress)
     openAddress()
     void request<{ model?: string }>('planner').then(result => setModel(result.model)).catch(() => {})
-    request<Job | null>('job').then(j => {
-      if (j?.status === 'running' && (j.type === 'map' || j.replayMap === location.hash.slice(1).split('/')[0])) setJob(j)
-    }).catch(onError)
-    return () => window.removeEventListener('hashchange', openAddress)
+    return () => { attempt++; clearTimeout(retry); window.removeEventListener('hashchange', openAddress) }
   }, [])
 
   useEffect(() => {
@@ -208,16 +229,30 @@ export default function App({ profile }: { profile?: ReactNode }) {
   }, [notice])
 
   useEffect(() => {
-    if (!job) return
+    if (!job) { setReconnecting(false); return }
     let active = true
+    let retries = 0
     const waiting = job.prompt?.id || job.progressId
     const endpoint = waiting ? 'job?waiting=' + waiting : 'job'
     let timer = setTimeout(async function poll() {
       try {
-        const current = await request<Job | null | 'waiting'>(endpoint)
+        const current = await request<Job | null | 'waiting'>(endpoint).catch(error => {
+          if (!background || !active) throw error
+          setReconnecting(true)
+          timer = setTimeout(poll, Math.min(15_000, 1000 * 2 ** retries++))
+          return undefined
+        })
+        if (current === undefined) return
         if (!active) return
+        setReconnecting(false)
+        retries = 0
         if (current === 'waiting') {
-          timer = setTimeout(poll, job.prompt ? 1000 : 400)
+          timer = setTimeout(poll, queued || job.retryAt ? 2500 : job.prompt || background ? 1000 : 400)
+          return
+        }
+        if (background && !current && job.snapshot) {
+          await show(job.snapshot.id)
+          setJob(undefined)
           return
         }
         if (!current || current.id !== job.id) throw new Error('The session changed. Reload to see saved maps.')
@@ -228,9 +263,10 @@ export default function App({ profile }: { profile?: ReactNode }) {
           else setNotice('Replay stopped')
         }
         else if (current.snapshot) {
-          const remapped = !!current.snapshot.previous && !current.snapshot.resumable
+          const remapped = !!current.snapshot.previous && !current.snapshot.resumable && !current.snapshot.stopReason
           await show(current.snapshot.id, remapped ? 'Changes' : undefined)
-          setNotice(current.snapshot.resumable ? 'Scan paused · Progress saved' :
+          setNotice(current.snapshot.resumable ? 'Scan paused · Progress saved' : current.snapshot.background && current.snapshot.stopReason ?
+            'Partial map saved · ' + current.snapshot.stopReason :
             current.snapshot.resumedAt ? 'Scan saved' : remapped ? 'New version saved' : hosted ? 'Project saved' : 'Map saved locally')
         } else if (current.replay) setTrace(current.replay)
         setJob(undefined)
@@ -343,9 +379,11 @@ export default function App({ profile }: { profile?: ReactNode }) {
         {!map && !!history.length && <button className="text-button" aria-label="All versions" title="All versions" onClick={() => setDialog('history')}><History/><span>All versions</span></button>}
         <button className="text-button" aria-label="How Faunus works" title="How Faunus works" onClick={() => setDialog('guide')}><CircleHelp/><span>Guide</span></button>
         {mapping ? <>
-          {map && canPause(map) && <button className="secondary" onClick={pause} disabled={job.pausing}>
+          {map && canPause(map) && <button className="secondary" onClick={pause} disabled={job.phase === 'stopping' || job.pausing || background && !map.states.length}
+            title={background && !map.states.length ? 'Pause is available after the first capture' : 'Save and resume later'}>
             <Pause/>{job.pausing ? 'Pausing…' : 'Pause'}</button>}
-          <button className="secondary" onClick={stop} title="Discard this run"><Square/>Stop</button>
+          <button className="secondary" onClick={stop} disabled={job.phase === 'stopping'}
+            title={background ? 'End the scan and keep captured states' : 'Discard this run'}><Square/>Stop</button>
         </> : map && <>
           <button className="icon" title="Export map" aria-label="Export map" onClick={() => setDialog('export')}><Download/></button>
           {!refreshTarget?.imported && <button className="secondary refresh" onClick={refresh} aria-label="Refresh map" disabled={busy || cliRefresh}
@@ -376,9 +414,13 @@ export default function App({ profile }: { profile?: ReactNode }) {
         <div className="stage">
           <div className="panes">
             <main className="main-view">
-              {mapping && <div className="progress" role="status"><LoaderCircle className="spin"/><span>{job.pausing ? 'Saving after this step' : job.message}</span>
-                <small>{map.scope.exploration === 'full' && inventory?.total ? pathCount : job.completed + ' explored'}</small></div>}
-              {!map.states.length ? <div className="waiting"><Route/><h2>Discovering the first view</h2><p>{map.url}</p></div> :
+              {mapping && <div className={'progress' + (background ? ' background' : '')} role="status">
+                {queued || retry ? <Clock3/> : <LoaderCircle className="spin"/>}
+                <span>{reconnecting ? 'Reconnecting to your scan…' : job.pausing ? 'Saving after this step' : job.message}</span>
+                <small>{reconnecting ? 'Retrying automatically' : retry ? 'Automatic retry · ' + retry : queued ? 'Starts automatically' :
+                  map.scope.exploration === 'full' && inventory?.total ? pathCount : job.completed + ' explored'}</small></div>}
+              {!map.states.length ? <div className="waiting"><Route/><h2>{queued ? 'Waiting for the browser' : retry ? 'Waiting to retry' : 'Discovering the first view'}</h2>
+                <p>{map.url}</p>{background && <p>You can close this tab. Faunus will keep working.</p>}</div> :
                 view === 'Map' ? <>
                   {!sidebar && <div className="compact-index">
                     <button className="icon" aria-label="Open state index" title="Open state index" onClick={() => setIndexOpen(true)}><PanelLeft/></button>
@@ -444,7 +486,7 @@ export default function App({ profile }: { profile?: ReactNode }) {
     {dialog === 'history' && <HistoryDialog history={history} active={snapshot?.id} openMap={show} remove={remove} close={close}/>}
     {dialog === 'info' && map && <MapDetails map={map} before={mapping ? undefined : before} close={close} resume={resume}
       prepare={url => { setInitialUrl(url); setDialog('new') }}
-      refresh={() => { close(); clear(); refresh() }} busy={busy} mapping={!!mapping}
+      refresh={() => { close(); clear(); refresh() }} busy={busy} job={job}
       browse={state => { close(); setQuery(''); setView('States'); if (state) select(state); else setMapSelection(undefined) }}/>}
     {job && <Guided job={job} key={job.id} stop={stop}/>}
     {!job?.prompt && selected && inspected && (job?.type === 'replay' || trace) && <ReplayDialog key={job?.id || trace?.recordedAt} map={inspected} state={selected}

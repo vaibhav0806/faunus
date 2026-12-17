@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, ArrowUpRight, Check, Copy, FolderOpen, ChevronDown, Globe, Monitor, Smartphone, SlidersHorizontal, LoaderCircle,
   Search, RefreshCw, Map as MapIcon, MousePointer2, ScanLine, History, Play, ShieldCheck, Share2, LockKeyhole } from 'lucide-react'
-import { countMap, defaults, fullDefaults, fullLimits, hostedStates, isLoopback, limits, minimumInterval, suggestedInterval, type Access, type MapInput, type Scope, type Snapshot, type Summary } from '../src/model.ts'
+import { countMap, defaults, fullDefaults, fullLimits, hostedHours, hostedStates, isLoopback, limits, minimumInterval, suggestedInterval, type Access, type MapInput, type Scope, type Snapshot, type Summary } from '../src/model.ts'
 import { date, hosted, Modal, preview, request, sample } from './shared.tsx'
 
 export type Start = (input: MapInput, previous?: string) => void
@@ -59,8 +59,9 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
   const mode = strategy === 'full' && access !== 'automatic' ? 'focused' : strategy
   const scope = previous?.scope.exploration === mode ? previous.scope : mode === 'full' ? fullDefaults : defaults
   const bounds = mode === 'full' ? fullLimits : limits
-  const maxStates = hosted ? hostedStates : bounds.maxStates[1]
-  const stateCount = hosted && !previous && mode === 'full' ? 40 : Math.min(scope.maxStates, maxStates)
+  const background = hosted && mode === 'full'
+  const maxStates = background ? hostedStates : bounds.maxStates[1]
+  const stateCount = background && !previous?.background ? hostedStates : Math.min(scope.maxStates, maxStates)
   const [source, setSource] = useState(false)
   useEffect(() => {
     if (expanded && !hosted) void request<{ available: boolean }>('source').then(s => setSource(s.available)).catch(() => setSource(false))
@@ -164,13 +165,14 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
                 onClick={() => setMode(value)}>{scanNames[value]}</button>)}
           </div>
         </div>
-        <p className="fineprint">{mode === 'full'
-          ? 'Explore buttons, tabs and links. Sample repeated actions on similar pages. Each run can take up to 15 minutes.'
+        <p className="fineprint">{background
+          ? 'Runs in the background until there’s nothing left to explore within your limits or ' + hostedHours + ' hours of scanning have elapsed. Repeated actions are sampled.'
+          : mode === 'full' ? 'Explore buttons, tabs and links. Sample repeated actions on similar pages. Each run can take up to 15 minutes.'
           : mode === 'focused' ? 'Prioritize new destinations, sample long option lists and set aside repeated navigation.'
           : 'Try eligible controls in page order, including repeated links and options. Scan limits still apply.'}</p>
       </div>
       {(['maxStates', 'maxDepth', 'maxActions', 'waitMs'] as const).map((key, i) =>
-        <label key={key === 'waitMs' ? key : mode + key} className="field">{[mode === 'full' ? 'States per run' : 'State limit', 'Max clicks deep', 'Controls per state', 'Settle time (ms)'][i]}
+        <label key={key === 'waitMs' ? key : mode + key} className="field">{[background ? 'Total state limit' : mode === 'full' ? 'States per run' : 'State limit', 'Max clicks deep', 'Controls per state', 'Settle time (ms)'][i]}
           <input name={key} type="number" required min={bounds[key][0]} max={key === 'maxStates' ? maxStates : bounds[key][1]} defaultValue={key === 'maxStates' ? stateCount : key === 'waitMs' ? previous?.scope.waitMs ?? scope.waitMs : scope[key]}
             onInvalid={() => setExpanded(true)} /></label>)}
       <label className="field full">Seconds between paths
@@ -197,7 +199,7 @@ export function Setup({ start, previous, pending, compact = false, initialUrl, e
     {cooling && <p className="warning fineprint" role="status">HTTP 429 · Wait until {new Date(retryAt).toLocaleString()} before trying this site again.</p>}
     {error && !invalid && <p className="error-text" role="alert">{error}</p>}
     {!expanded && mode === 'full' && <p className="fineprint scan-summary">
-      {hosted ? 'Up to ' + stateCount + ' states per run. Repeated actions are sampled.' : 'Full scan explores links and controls, sampling repeated actions.'} <button type="button" onClick={() => setExpanded(true)}>Change limits</button>
+      {hosted ? 'Runs in the background for up to ' + hostedHours + ' hours or ' + stateCount + ' states.' : 'Full scan explores links and controls, sampling repeated actions.'} <button type="button" onClick={() => setExpanded(true)}>Change limits</button>
     </p>}
     {compact && submitButton}
     <p className="fineprint caution"><ShieldCheck/>{hosted ? 'Use a public site you’re allowed to test. Clicks can change data. Screenshots and URLs are saved in your private workspace.' : signed ? 'For this run only. Screenshots, labels and URLs are saved locally.' : 'Use a test app you control. Clicks can change data.'}</p>
@@ -308,7 +310,9 @@ export function Guide({ close }: { close: () => void }) {
   return <Modal title="How Faunus works"  close={close}>
     <div className="guide">
       <section><ScanLine/><div><h3>Start with a test URL</h3><p>Full scan follows links on the same origin and compares each rendered page. It can skip a repeated action after two similar pages give the same result. Quick scan samples fewer controls. All controls follows page order within your limits.</p></div></section>
-      <section><History/><div><h3>Continue a full scan</h3><p>Pause a public scan and resume from Map details. Faunus checks the start page again before continuing. A refresh creates a new version. Scans with form files or sign-in need a fresh start.</p></div></section>
+      <section><History/><div><h3>Continue a full scan</h3><p>{hosted
+        ? 'Close this tab at any time. Faunus saves progress and retries temporary delays automatically. Pause lets you resume later from Coverage. Stop ends the scan and keeps its captures.'
+        : 'Pause a public scan and resume from Map details. Faunus checks the start page again before continuing. A refresh creates a new version. Scans with form files or sign-in need a fresh start.'}</p></div></section>
       {hosted ? <section><LockKeyhole/><div><h3>Keep your runs private</h3><p>Your GitHub login only opens Faunus. Hosted scans start signed out. To test a login or a private app, scan locally and use Import run to save an export with screenshots. Imported runs support review and comparison only.</p></div></section> :
       <section><LockKeyhole/><div><h3>Map a signed-in app</h3><p>Choose Sign in first and enter a stable app URL. Sign in directly in the browser that opens. Return here and enter a heading visible only on the signed-in start page. Each replay or refresh needs a fresh sign-in.</p></div></section>}
       <section><MousePointer2/><div><h3>Choose your clicks</h3><p>Guided runs pause at each new view. Select controls to explore, skip a view or finish with the map so far. Faunus can revisit an approved path to reach its next step.</p></div></section>

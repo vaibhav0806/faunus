@@ -6,7 +6,7 @@ import { AssetCache, BrowserVerification, RateLimitError, readableError, runBrow
 import { linkParameterChanges } from './compare.ts'
 import { checkStartAddress, SessionError } from './session.ts'
 import { fullPlan } from './exploration.ts'
-import { actionName, bestRoute, controlLabel, defaults, fullDefaults, fullLimits, limits, matchAddress, minimumInterval, pathLabels, routeCoverage, sameControl, stepsOf, suggestedInterval, titleOf, type Control, type MapInput, type Screen, type Snapshot, type Scope, type Step, type Replay } from './model.ts'
+import { actionName, bestRoute, controlLabel, defaults, fullDefaults, fullLimits, hostedHours, hostedStates, limits, matchAddress, minimumInterval, pathLabels, routeCoverage, sameControl, stepsOf, suggestedInterval, titleOf, type Control, type MapInput, type Screen, type Snapshot, type Scope, type Step, type Replay } from './model.ts'
 
 export function parseUrl(raw: string) {
   let url: URL
@@ -20,11 +20,13 @@ export function parseUrl(raw: string) {
   return url
 }
 
-export function parseScope(input: Partial<Scope> = {}) {
+export function parseScope(input: Partial<Scope> = {}, hosted = false) {
   const full = input.exploration === 'full'
   const scope = { ...full ? fullDefaults : defaults }
+  if (hosted && full) scope.maxStates = hostedStates
   for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
-    const [min, max] = (full ? fullLimits : limits)[key]
+    const [min, upper] = (full ? fullLimits : limits)[key]
+    const max = hosted && full && key === 'maxStates' ? hostedStates : upper
     const value = input[key] ?? scope[key]
     if (!Number.isInteger(value) || value < min || value > max)
       throw new Error(key + ' must be a whole number from ' + min + ' to ' + max + '.')
@@ -45,15 +47,16 @@ export function parseScope(input: Partial<Scope> = {}) {
   return scope
 }
 
-export function newMap(input: MapInput, previous?: Snapshot): Snapshot {
+export function newMap(input: MapInput, previous?: Snapshot, hosted = false): Snapshot {
   const url = parseUrl(input.url)
-  const scope = parseScope({ ...input.scope, pathIntervalSeconds: input.scope?.pathIntervalSeconds ?? suggestedInterval(url, previous) })
+  const scope = parseScope({ ...input.scope, pathIntervalSeconds: input.scope?.pathIntervalSeconds ?? suggestedInterval(url, previous) }, hosted)
   scope.pathIntervalSeconds = Math.max(minimumInterval(url), scope.pathIntervalSeconds)
   return {
     version: 1, project: previous?.project ?? randomUUID().slice(0, 12), previous: previous?.id,
     id: randomUUID().slice(0, 12), createdAt: new Date().toISOString(),
     name: input.name?.trim().slice(0, 80) || url.host, url: url.href,
     scope, states: [], durationMs: 0, requestsBlocked: 0,
+    ...hosted && scope.exploration === 'full' && { background: true },
     ...previous?.source && { source: { ...previous.source, reused: true } },
   }
 }
@@ -62,13 +65,14 @@ export type MappingOptions = BrowserOptions & {
   saveImage: (id: string, bytes: Buffer) => Promise<void>
   progress?: (message: string, done: number, total: number) => void
   pause?: () => boolean
+  background?: { yieldBrowser: () => boolean; checkSpace: () => Promise<void> }
   checkpoint?: (map: Snapshot) => Promise<void>
   review?: (state: Screen, choices: number[]) => Promise<{ selected: number[]; finish: boolean }>
 }
 
 type Candidate = Omit<Visit, 'step'>
 
-class ChangedWhilePaused extends Error {}
+export class ChangedWhilePaused extends Error {}
 
 function checkSavedView(state: Screen, live: Visit['live']) {
   if (live.key === state.scanKey && live.layout === state.layout) return
@@ -210,7 +214,12 @@ export async function discover(map: Snapshot, options: MappingOptions) {
   }
   const start = Date.now()
   let reviewTime = 0
-  const maxStates = map.states.length + map.scope.maxStates
+  // Legacy hosted maps stored a per-run limit. An explicit resume upgrades it to a map-wide budget.
+  if (options.background && !map.background) {
+    map.background = true
+    map.scope.maxStates = hostedStates
+  }
+  const maxStates = (map.background ? 0 : map.states.length) + map.scope.maxStates
   const traffic: NonNullable<Snapshot['traffic']> = map.traffic ??= { starts: 0, requests: 0, reused: 0 }
   let nextStart = 0
   const seen = new Map<string, Screen[]>()
@@ -249,7 +258,8 @@ export async function discover(map: Snapshot, options: MappingOptions) {
       remember(state.scanKey!, state)
       rememberTitle(state)
       for (const action of state.actions) {
-        if (action.outcome.kind === 'limited') action.outcome = { kind: 'limited', reason: 'Pending exploration' }
+        if (action.outcome.kind === 'limited' && !(map.background && action.outcome.at))
+          action.outcome = { kind: 'limited', reason: 'Pending exploration' }
       }
     }
   }
@@ -336,6 +346,8 @@ export async function discover(map: Snapshot, options: MappingOptions) {
     if (map.rateLimit) return map.rateLimit.source === 'Start page' ? 'Start page rate limit' : 'Site rate limit'
     if (resumable && options.pause?.()) return 'Paused'
     if (map.states.length >= maxStates) return 'State limit'
+    if (map.background && map.durationMs + Math.max(nextStart, Date.now()) - start >= hostedHours * 3_600_000) return 'Scan time budget'
+    if (done && options.background?.yieldBrowser()) return 'Waiting for browser'
     if (done >= attemptLimit) return 'Exploration limit'
     if (Math.max(nextStart, Date.now()) - start - reviewTime >= (full ? 900_000 : 300_000)) return 'Time limit'
   }
@@ -468,7 +480,8 @@ export async function discover(map: Snapshot, options: MappingOptions) {
       if (reason) {
         map.stopReason = reason
         if (full) {
-          if (resumable && reason !== 'Site verification check') map.resumable = true
+          if (resumable && reason !== 'Site verification check' && !(map.background && (reason === 'State limit' || reason === 'Scan time budget')))
+            map.resumable = true
           for (const state of map.states) for (const { outcome } of state.actions)
             if (outcome.kind === 'limited' && outcome.reason === 'Pending exploration') outcome.reason = reason
         } else {

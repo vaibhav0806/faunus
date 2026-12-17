@@ -8,11 +8,18 @@
 
 1. [Open Faunus](https://faunus.0xvaibhav.com/workspace) and choose **Continue with GitHub**. Faunus asks for your profile and email only. This signs you into Faunus. The browser visiting your app starts signed out.
 2. Choose **New project**. Enter a name and a public HTTP or HTTPS address. Choose **Public** for automatic exploration or **Guided** to decide what to click. Select **Start mapping**.
-3. Open a state in **Flow map** or **States**. Inspect the path, use **Replay** to check it again and read **Coverage** for skipped, grouped and unvisited controls. A pause can mean a scan limit or site rate limit. Check the reason before resuming.
+3. Open a state in **Flow map** or **States**. Inspect the path, use **Replay** to check it again and read **Coverage** for skipped, grouped and unvisited controls.
 4. Use **Refresh map** to capture a new version and **Compare** to review it against an earlier one. Sign in on another device with the same GitHub account to see your projects there. A workspace link only works for its owner.
 5. Open the version list to delete an unwanted run and its screenshots. Use your initial in the top bar to sign out.
 
-A hosted full scan starts with a budget of 40 states. **Change limits** allows up to 100 states per pass, with up to 500 across a map including resumes. The service runs one browser job at a time, with a 20-minute session ceiling. Allow at least three seconds between path starts. Hosts must resolve to public IPv4 addresses on the default web ports. For private networks, signing into the app under test, local form fixtures, custom POST paths or source discovery, use the local scanner below.
+**Hosted full scans run in the background.** You can close the tab or switch devices. Return to the same workspace to check progress. Faunus saves a checkpoint after the first capture and then about every ten attempts. A worker restart continues from the latest saved checkpoint. A few recent actions may run again.
+
+- **Scope.** Faunus follows eligible same-origin controls, samples repeated interactions and stops when there’s no work left within the selected scope. The default limits are 500 total states, ten clicks deep, 200 controls per state and two hours of active scanning. Choose **Change limits** to set a smaller total. A scan that reaches its state or time budget saves a partial map. **Coverage** shows what’s still unexplored.
+- **Waiting.** One browser serves the workspaces in turn. A queued scan starts automatically. After HTTP 429, Faunus respects the site’s retry time or waits at least a minute if no usable time was given. The displayed time is the earliest retry. Waiting for a browser or a retry doesn’t count toward the two hours. If repeated retries fail, review the saved map before continuing. If the very first page never loads, there may be no map to save.
+- **Pause** saves your place after the current step. Choose **Coverage → Resume scan** to continue. Maps paused under the old per-run limits also need one manual resume to use background scanning. **Stop** ends the scan and keeps the captured states. **Refresh map** starts a separate version. If saved views have changed, Faunus stops to avoid merging versions.
+- **Quick, All controls, Guided and Replay** still use individual browser sessions with a 20-minute ceiling. Only automatic public full scans recover after a worker restart.
+
+Allow at least three seconds between path starts. Hosts must resolve to public IPv4 addresses on the default web ports. For private networks, signing into the app under test, local form fixtures, custom POST paths or source discovery, use the local scanner below.
 
 **Bring in local evidence.** Choose **Export map → Download with screenshots** locally. Check the file for sensitive content, including labels, URLs, source paths and screenshots. On the web, choose **Import run**, select the file (up to 32 MiB) and confirm **Upload and save run**. This stores it privately on the server. Imported runs support inspection, export and comparison only. Import two versions of the same project to compare. Use the original local library to replay or refresh those runs.
 

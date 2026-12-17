@@ -9,6 +9,14 @@ export function isId(value: string) {
   return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{3}$/.test(value)
 }
 
+export class Cooldown extends Error {
+  retryAt: number
+  constructor(until: number) {
+    super('HTTP 429 · This site limited requests. Try again after ' + new Date(until).toLocaleString() + '.')
+    this.retryAt = until
+  }
+}
+
 export class Library {
   root: string
   cooldownRoot: string
@@ -51,8 +59,7 @@ export class Library {
     const until = await readFile(file, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error
     })
-    if (until && +until > Date.now())
-      throw new Error('HTTP 429 · This site limited requests. Try again after ' + new Date(+until).toLocaleString() + '.')
+    if (until && +until > Date.now()) throw new Cooldown(+until)
     if (until) await rm(file, { force: true })
     let retryAt = 0
     try {
@@ -69,6 +76,12 @@ export class Library {
     return this.withCooldown(map.url, onRateLimit => replay(map, state, { ...options, onRateLimit }))
   }
 
+  async persist(snapshot: Snapshot) {
+    const folder = this.folder(snapshot.id)
+    await writeFile(join(folder, 'draft.json'), JSON.stringify(snapshot, null, 2), { mode: 0o600 })
+    await rename(join(folder, 'draft.json'), join(folder, 'map.json'))
+  }
+
   async scan(map: Snapshot, options: Omit<MappingOptions, 'saveImage' | 'checkpoint'> = {}) {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
     const folder = this.folder(map.id)
@@ -76,22 +89,24 @@ export class Library {
     if (saved && (!saved.resumable || JSON.stringify(saved) !== JSON.stringify(map)))
       throw new Error('Reload the paused map before resuming.')
     if (!saved) await mkdir(folder, { mode: 0o700 })
-    const persist = async (snapshot: Snapshot) => {
-      await writeFile(join(folder, 'draft.json'), JSON.stringify(snapshot, null, 2))
-      await rename(join(folder, 'draft.json'), join(folder, 'map.json'))
-    }
+    let committed = saved?.states.length ?? 0
     try {
       await this.withCooldown(map.url, onRateLimit => discover(map, {
-        ...options, onRateLimit, checkpoint: persist,
+        ...options, onRateLimit, checkpoint: async snapshot => {
+          await this.persist(snapshot)
+          committed = snapshot.states.length
+          await options.background?.checkSpace()
+        },
         saveImage: (id, image) => writeFile(join(folder, id + '.jpg'), image),
       }))
       options.signal?.throwIfAborted()
-      await persist(map)
+      await this.persist(map)
       return map
     } catch (error) {
-      if (saved) {
-        await persist(saved)
-        for (const state of map.states.slice(saved.states.length))
+      const keep = options.background ? committed : saved?.states.length
+      if (keep) {
+        if (saved && !options.background) await this.persist(saved)
+        for (const state of map.states.slice(keep))
           await rm(join(folder, state.id + '.jpg'), { force: true })
       } else await rm(folder, { recursive: true, force: true })
       throw error

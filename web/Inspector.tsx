@@ -188,7 +188,7 @@ export function ReplayDialog({ state, map, job, trace, close, stop, retry, refre
   const original = i < state.path.length && i >= 0 ? map.states.find(s => s.id === state.path[i].from)! : state
   const same = trace?.steps.every(s => s.match)
   return <Modal title={'Replay · ' + titleOf(state)} close={job ? stop : close} wide>
-    {job ? <div className="waiting"><LoaderCircle className="spin"/><h3>Replaying in a fresh browser</h3>
+    {job ? <div className="waiting"><LoaderCircle className="spin"/><h3>{job.phase === 'queued' ? 'Queued for the browser' : 'Replaying in a fresh browser'}</h3>
       <p>{job.completed} of {job.total} views captured</p><button className="secondary" onClick={stop}>Stop replay</button></div> :
       trace && <div className="replay-content">
         <div className={'status-line' + (trace.error || !same ? ' warning' : '')}>

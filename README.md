@@ -8,7 +8,7 @@ Faunus opens your app in Chromium and saves a screenshot and a path to each view
 
 [![The Faunus workspace showing the captured path from this repository through Code to GitHub CLI](docs/workspace.png)](https://faunus.0xvaibhav.com/workspace)
 
-**Hosted workspace.** Sign in with GitHub, choose **New project** and enter a public URL you have permission to test. Faunus saves the map and screenshots in your personal workspace. Replay a path or refresh the map to compare versions across devices. Sign-in requests your profile and email only. Every hosted scan starts in a separate, signed-out browser.
+**Hosted workspace.** Sign in with GitHub, choose **New project** and enter a public URL you have permission to test. Full scans continue in the background when you close the tab. Faunus saves the map and screenshots in your personal workspace and retries temporary rate limits automatically. Replay a path or refresh the map to compare versions across devices. Sign-in requests your profile and email only. Every hosted scan starts in a separate, signed-out browser.
 
 **Local workspace.** Run without an account for localhost, private apps, signed-in test sessions, source routes and form fixtures. Your maps stay on your machine until you choose to upload or share them. If your app loads data over POST, you can [approve specific paths](docs/guide.md#apps-that-load-data-with-post) locally. Only approve endpoints that are safe to call repeatedly with any request body.
 

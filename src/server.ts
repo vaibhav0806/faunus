@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
 import { once } from 'node:events'
 import { Library } from './library.ts'
+import { BackgroundScan, type BrowserQueue } from './background.ts'
 import { readableError, runBrowser } from './browser.ts'
 import { checkStartAddress, signIn } from './session.ts'
 import { localModel, relatedTerms, suggest } from './planner.ts'
@@ -45,8 +46,10 @@ async function file(res: ServerResponse, path: string) {
   res.end(bytes)
 }
 
-export function createSession(library: Library, origin: string, sourceFolder?: string, hosted = false) {
+export function createSession(library: Library, origin: string, sourceFolder?: string, queue?: BrowserQueue) {
+  const hosted = !!queue
   let job: Job | undefined
+  let background: BackgroundScan | undefined
   let controller: AbortController | undefined
   let answer: ((data: Record<string, unknown>) => void) | undefined
   let planning: AbortController | undefined
@@ -94,14 +97,33 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
     }), false)
   }
 
-  function launch(type: Job['type'], work: (j: Job, signal: AbortSignal) => Promise<void>) {
+  function follow(scan: BackgroundScan) {
+    background = scan
+    job = scan.job
+    void scan.run().finally(() => { if (background === scan) background = undefined })
+    return job
+  }
+
+  async function recover() {
+    if (!queue) return
+    const scan = await BackgroundScan.recover(library, queue, origin)
+    if (scan) follow(scan)
+  }
+
+  function launch(type: Job['type'], work: (j: Job, signal: AbortSignal) => Promise<void>, snapshot?: Snapshot) {
     if (job?.status === 'running') throw new Error('A browser session is already running.')
     controller = new AbortController()
     const signal = controller.signal
-    const current: Job = { id: randomUUID(), type, status: 'running', message: 'Starting Chromium', completed: 0, total: 0 }
+    const current: Job = { id: randomUUID(), type, status: 'running', message: 'Starting Chromium', completed: 0, total: 0, snapshot }
     job = current
-    const timer = hosted ? setTimeout(() => controller?.abort(new Error('Hosted session timed out.')), 20 * 60_000) : undefined
-    void work(current, signal).then(() => {
+    if (queue) Object.assign(current, { phase: 'queued', message: 'Queued for the browser' })
+    const run = async () => {
+      current.phase = 'scanning'
+      current.message = 'Starting Chromium'
+      const timer = hosted ? setTimeout(() => controller?.abort(new Error('Hosted session timed out.')), 20 * 60_000) : undefined
+      try { await work(current, signal) } finally { clearTimeout(timer) }
+    }
+    void (queue ? queue.use(signal, run) : run()).then(() => {
       current.status = 'complete'
       current.message = 'Complete'
     }).catch(error => {
@@ -112,7 +134,7 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
         current.status = 'failed'
         current.message = 'The 20-minute hosted session ended. Try a smaller run.'
       }
-    }).finally(() => clearTimeout(timer))
+    })
     return current
   }
 
@@ -177,8 +199,13 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
       if (pathname === '/api/pause') {
         if (!job?.snapshot || job.id !== input.job || job.status !== 'running' || !canPause(job.snapshot))
           throw new Error('Only a running public full scan can be paused.')
-        job.pausing = true
-        job.progressId = randomUUID()
+        if (background) {
+          if (!job.snapshot.states.length) throw new Error('Wait for the first capture to pause, or stop the scan.')
+          await background.end('Paused')
+        } else {
+          job.pausing = true
+          job.progressId = randomUUID()
+        }
         return json(res, 200, { ok: true })
       }
       if (pathname === '/api/scan' || pathname === '/api/resume') {
@@ -190,14 +217,14 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
         if (previous && needsCli(previous)) throw new Error('Refresh this map with its original CLI options.')
         const access = input.access ?? (previous?.authenticated ? 'signed-in' : previous?.guided ? 'guided' : 'automatic')
         if (!['automatic', 'guided', 'signed-in'].includes(access)) throw new Error('Choose a valid access mode.')
-        const map = saved || newMap(input as MapInput, previous)
+        const map = saved || newMap(input as MapInput, previous, hosted)
         if (hosted) {
           if (map.url.length > 4096) throw new Error('Use a start address under 4,096 characters.')
           if (map.authenticated || map.formPlan || map.scope.appPostPaths || access === 'signed-in' ||
               new URL(map.url).port || map.scope.pathIntervalSeconds < 3)
             throw new Error('Use a public website for hosted scans.')
-          if (map.scope.maxStates > hostedStates || map.states.length + map.scope.maxStates > 500)
-            throw new Error('Hosted scans allow up to 100 states per run and 500 per map. Start a new map or scan locally.')
+          if (map.scope.maxStates > hostedStates || map.states.length >= hostedStates)
+            throw new Error('Hosted maps allow up to ' + hostedStates + ' states. Start a new map or scan locally.')
         }
         if (access !== 'automatic' && map.scope.exploration === 'full') throw new Error('Choose quick or all controls for guided exploration.')
         if (previous?.authenticated && access !== 'signed-in') throw new Error('Sign in to refresh this map.')
@@ -207,8 +234,13 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
         if (input.useSource && !sourceFolder) throw new Error('Start Faunus with --source to read local routes.')
         if (new URL(map.url).origin === origin && !new URL(map.url).pathname.startsWith('/example/'))
           throw new Error('Enter your app’s URL. This address belongs to the map viewer.')
+        if (queue && canPause(map)) {
+          if (job?.status === 'running') throw new Error('A browser session is already running.')
+          const scan = new BackgroundScan(library, queue, origin, map)
+          await scan.save()
+          return json(res, 202, follow(scan))
+        }
         const next = launch('map', async (j, signal) => {
-          j.snapshot = map
           if (input.useSource && sourceFolder) {
             j.message = 'Reading local routes'
             const { sourceRoutes } = await import('./routes.ts')
@@ -237,7 +269,7 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
               if (map.scope.exploration === 'full') j.progressId = randomUUID()
             },
           })
-        })
+        }, map)
         return json(res, 202, next)
       }
       if (pathname === '/api/replay') {
@@ -260,7 +292,10 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
         return json(res, 202, next)
       }
       if (pathname === '/api/stop' && job && input.job === job.id) {
-        if (job.status === 'running') controller?.abort()
+        if (job.status === 'running') {
+          if (background) await background.end('Stopped')
+          else controller?.abort()
+        }
         return json(res, 200, job)
       }
       if (pathname === '/api/remove') {
@@ -274,11 +309,12 @@ export function createSession(library: Library, origin: string, sourceFolder?: s
   }
   function abort(preserveScan = false) {
     planning?.abort()
+    if (background) return background.interrupt()
     if (preserveScan && job?.status === 'running' && job.snapshot && canPause(job.snapshot)) job.pausing = true
     else controller?.abort()
   }
   return {
-    abort, busy: () => job?.status === 'running', planning: () => !!planning,
+    abort, recover, busy: () => job?.status === 'running', planning: () => !!planning,
     handle(req: IncomingMessage, res: ServerResponse) {
       return handle(req, res).catch(error => {
         if (error.code === 'ENOENT') return json(res, 404, { error: 'Map or file not found.' })
